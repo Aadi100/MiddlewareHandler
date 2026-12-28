@@ -1,11 +1,11 @@
 """Dashboard page, its JSON API and the short /gym/branch/device links."""
-import asyncio, json, re
+import asyncio, json, re, zlib
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import config
-from ..models import branch as branches, files, gym as gyms
+from ..models import apps, branch as branches, files, gym as gyms
 from ..models.validators import slug
-from ..services import hub, importer, records, sheets
+from ..services import dbreader, hub, importer, records, sheets, vault
 from ..services.http import public_url, reply
 from ..views import render
 
@@ -41,6 +41,7 @@ async def remove_gym(g):
     for bid in ids:
         hub.disconnect(bid)
     await files.delete_scopes([f'{g}/{b}' for _, b in ids])
+    await apps.delete(g)
     await gyms.delete(g)
     return {}
 
@@ -75,6 +76,7 @@ async def remove(body, bid):
         hub.disconnect(bid)
         await branches.delete(*bid)
         await files.delete_scopes(['/'.join(bid)])
+        await apps.delete(*bid)
     return {}
 
 
@@ -95,6 +97,18 @@ async def import_rows(body):
     return result
 
 
+async def log_text(ident):
+    found = await files.open_download(ident) if await files.is_log(ident) else None
+    if not found:
+        raise ValueError('This log no longer exists.')
+    name, _, stream, _ = found
+    try:
+        text, cut = await files.log_text(vault.unseal(stream))
+    except zlib.error:
+        raise ValueError('This file is damaged and cannot be shown.')
+    return {'name': name, 'text': text, 'cut': cut}
+
+
 async def dispatch(action, body):
     if action == 'files':
         scope = body.get('scope')
@@ -104,6 +118,21 @@ async def dispatch(action, body):
     if action == 'file-delete':
         await files.delete(body.get('id'))
         return {}
+    if action == 'apps':
+        return {'apps': await apps.listing()}
+    if action == 'app-files':
+        kind = str(body.get('kind', ''))
+        if kind not in files.KINDS:
+            raise ValueError('Unknown file type.')
+        scope = body.get('scope')
+        return {'files': await files.app_files(None if scope is None else await file_scope(scope), kind)}
+    if action == 'log-text':
+        return await log_text(str(body.get('id', '')))
+    if action == 'db-tables':
+        return await dbreader.tables(str(body.get('id', '')))
+    if action == 'db-rows':
+        return await dbreader.rows(str(body.get('id', '')), str(body.get('table', '')), str(body.get('company') or ''),
+                                   body.get('limit', 200))
     if action == 'records':
         return {'rows': await records.listing(bool(body.get('secrets')))}
     if action == 'record-save':
@@ -125,6 +154,8 @@ async def dispatch(action, body):
     if not branch:
         raise ValueError('Unknown branch.')
     bid = (g, b)
+    if action == 'app-key':
+        return {'key': await branches.new_app_key(*bid)}
     if action == 'record':
         return branches.full_record(branch, str(body.get('device', '')))
     if action == 'scan':
@@ -185,13 +216,18 @@ async def download(ident, writer):
         found = None
     if not found:
         return await reply(writer, '404 Not Found', render.not_found())
-    name, size, stream = found
+    name, size, stream, encrypted = found
     writer.write((f'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\n'
                   f"Content-Disposition: attachment; filename*=UTF-8''{quote(name)}\r\n"
                   'X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n').encode('latin-1'))
-    while data := await stream.read(262144):
-        writer.write(data)
-        await writer.drain()
+    if encrypted:
+        async for data in vault.unseal(stream):
+            writer.write(data)
+            await writer.drain()
+    else:
+        while data := await stream.read(262144):
+            writer.write(data)
+            await writer.drain()
 
 
 async def read_sheet(req, parts, reader, writer):

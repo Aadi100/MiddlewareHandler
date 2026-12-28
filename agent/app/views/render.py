@@ -1,12 +1,13 @@
 """Response bodies of the local panel."""
-import json
+import base64, json
 from pathlib import Path
 
 PANEL = Path(__file__).with_name('panel.html')
 
 
 def panel_page():
-    return PANEL.read_bytes()
+    logo = base64.b64encode(PANEL.with_name('favicon.ico').read_bytes())
+    return PANEL.read_bytes().replace(b'/*logo*/', b'data:image/x-icon;base64,' + logo)
 
 
 def as_json(data):

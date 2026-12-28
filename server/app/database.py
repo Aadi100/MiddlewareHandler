@@ -13,6 +13,7 @@ async def setup():
     await client.admin.command('ping')
     await db.branches.create_index('keyhash', unique=True)
     await db.branches.create_index('gym')
+    await db.branches.create_index('appkeyhash', sparse=True)
     await import_legacy()
 
 

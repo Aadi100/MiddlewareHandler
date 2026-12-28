@@ -87,6 +87,25 @@ server/app/            agent/app/
 ```
 `server.py` and `agent.py` only start the app. `server/app/router.py` maps requests to controllers.
 
+## Database viewer
+
+**Apps > Backups > View data** lists the tables of a stored SQL backup, without SQL Server. It uses
+[bcdb](https://github.com/StefanMaron/BusinessCentral.DbReader) (MIT), a separate program. Install it once on the VPS:
+
+```bash
+cd /var/www/html/middlware && mkdir -p server/tools && cd server/tools
+curl -fL -o bcdb https://github.com/StefanMaron/BusinessCentral.DbReader/releases/download/v0.2.1/bcdb-linux-x64
+echo "8159e58f0024fc90925e59c836c64c5268a48b9b59078c61276e781676f91519  bcdb" | sha256sum -c - && chmod 755 bcdb
+systemctl restart middlewarehandler
+```
+
+Run `chmod` only if the check says `OK`. The program needs `libicu` (`apt install libicu-dev`), which Ubuntu usually has.
+
+It is a young, single-maintainer project written for Business Central databases, so treat what it shows as a
+view and keep the `.bak` as the record. It cannot read backups made with SQL compression or encryption, or
+databases with more than one data file. `money`, `smalldatetime`, `xml`, `sql_variant` and sparse columns are
+left out, and the screen names each one. Two tables with the same name in different schemas cannot be opened.
+
 ## Links
 `https://middleware.yourdomain.com/gym/branch/device`, for example `/fitzone/gulshan/door`.
 `?gym=fitzone&branch=gulshan&device=door` works too. A number (`/fitzone/gulshan/67`) opens the IP ending in .67.
@@ -99,6 +118,9 @@ Gym and branch ids are the name in lowercase without spaces.
 - **Records** is the installation sheet: one row per device, linked to its gym and branch.
 - **Import** (a button on Records) reads `.xlsx`, `.csv`, `.pdf` or pasted cells and shows a preview before saving. One row of column
   titles must include `Gym` and `ip`. PDF tables are best-effort, so check the preview.
+- **Logs** is a viewer for the app logs. Logs are deleted 7 days after they arrive (checked every hour).
+- **Apps** shows each desktop middleware app (open or closed, usage) and the SQL backups and logs it sends.
+  Endpoints and the .NET class are in `client/dotnet`. Uploads are encrypted with `record.key`.
 - **Setup files** has a **Middleware versions** tab (number, date, changes, file; the newest date is marked Latest)
   and an **Other files** tab. Files are stored in MongoDB, up to 500 MB each (`maxUploadMB` in `config.json`, and `client_max_body_size` in Nginx).
 - Upgrading from the file-based version: an existing `registry.json` is imported once, when the database is empty.

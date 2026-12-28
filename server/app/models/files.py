@@ -1,5 +1,5 @@
 """Setup files, stored in MongoDB (GridFS). Scope '' is shared, 'gym/branch' belongs to one branch."""
-import datetime
+import datetime, zlib
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -19,7 +19,7 @@ def _oid(value):
 
 async def listing(scope=None):
     """One scope, or every file when scope is None."""
-    query = {'metadata.kind': {'$ne': 'version'}, **({} if scope is None else {'metadata.scope': scope})}
+    query = {'metadata.kind': {'$exists': False}, **({} if scope is None else {'metadata.scope': scope})}
     cursor = db['files.files'].find(query).sort('uploadDate', -1)
     return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'], 'scope': f['metadata']['scope'],
              'date': f['uploadDate'].strftime('%d/%m/%Y')} async for f in cursor]
@@ -51,10 +51,74 @@ def new_upload(scope, name, details=None):
 
 
 async def open_download(ident):
-    """(name, size, stream) or None."""
+    """(name, size, stream, encrypted) or None."""
     oid = _oid(ident)
     doc = await db['files.files'].find_one({'_id': oid})
-    return (doc['filename'], doc['length'], await bucket.open_download_stream(oid)) if doc else None
+    if not doc:
+        return None
+    meta = doc.get('metadata') or {}
+    size = meta.get('size', doc['length'])      # the size before encryption
+    return doc['filename'], size, await bucket.open_download_stream(oid), bool(meta.get('encrypted'))
+
+
+# ---- backups and logs sent by the desktop apps ----
+KINDS = ('backup', 'log')
+KEEP_BACKUPS, KEEP_LOG_DAYS = 14, 7
+VIEW_BYTES = 2 * 1024 * 1024        # the viewer shows the end of a longer log
+
+
+async def app_files(scope, kind):
+    """Files of one branch, or of every branch when scope is None."""
+    query = {'metadata.kind': kind, **({} if scope is None else {'metadata.scope': scope})}
+    cursor = db['files.files'].find(query).sort('uploadDate', -1).limit(500)
+    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['metadata']['size'], 'pc': f['metadata']['pc'],
+             'scope': f['metadata']['scope'], 'date': f['uploadDate'].isoformat() + 'Z'} async for f in cursor]
+
+
+async def is_log(ident):
+    return bool(await db['files.files'].find_one({'_id': _oid(ident), 'metadata.kind': 'log'}, {'_id': 1}))
+
+
+async def is_backup(ident):
+    return bool(await db['files.files'].find_one({'_id': _oid(ident), 'metadata.kind': 'backup'}, {'_id': 1}))
+
+
+async def log_text(pieces):
+    """(text, cut) from the stored pieces of a log, gzipped or not. Only the last part of a big log is kept."""
+    unzip, tail, total, first = None, b'', 0, True
+    async for data in pieces:
+        if first:
+            unzip, first = zlib.decompressobj(47) if data[:2] == b'\x1f\x8b' else None, False
+        while data:
+            if unzip:
+                out, data = unzip.decompress(data, 1 << 20), unzip.unconsumed_tail
+            else:
+                out, data = data, b''
+            total += len(out)
+            if total > 300 * 1024 * 1024:
+                raise ValueError('This log is too big to view. Download it instead.')
+            tail = (tail + out)[-VIEW_BYTES:]
+    encoding = 'utf-16' if tail[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8'
+    return tail.decode(encoding, 'replace'), total > len(tail)
+
+
+async def delete_old_logs():
+    """Removes every log received more than 7 days ago. Returns how many."""
+    limit = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=KEEP_LOG_DAYS)
+    old = await db['files.files'].find({'metadata.kind': 'log', 'uploadDate': {'$lt': limit}}, {'_id': 1}).to_list()
+    for f in old:
+        await bucket.delete(f['_id'])
+    return len(old)
+
+
+async def prune(scope, kind, pc):
+    """The newest 14 backups are kept for each PC. Logs go by age."""
+    if kind == 'log':
+        return await delete_old_logs()
+    query = {'metadata.scope': scope, 'metadata.kind': kind, 'metadata.pc': pc}
+    cursor = db['files.files'].find(query, {'_id': 1}).sort('uploadDate', -1)
+    for f in (await cursor.to_list())[KEEP_BACKUPS:]:
+        await bucket.delete(f['_id'])
 
 
 async def delete(ident):

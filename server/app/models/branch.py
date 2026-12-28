@@ -34,6 +34,19 @@ async def find_by_key(key):
     return (doc['gym'], doc['branch']) if doc else None
 
 
+async def find_by_app_key(key):
+    """(gym, branch) of the desktop app holding this key."""
+    doc = await db.branches.find_one({'appkeyhash': _hash(key)}, {'gym': 1, 'branch': 1})
+    return (doc['gym'], doc['branch']) if doc else None
+
+
+async def new_app_key(g, b):
+    """Replaces the app key. Only its hash is stored."""
+    key = secrets.token_urlsafe(24)
+    await _update(g, b, {'$set': {'appkeyhash': _hash(key)}})
+    return key
+
+
 async def create(g, name):
     """Returns the branch key. Only its hash is stored."""
     name = display_name(name)

@@ -8,6 +8,8 @@ const ICONS = {
   dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>', wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.500 12.500a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><path d="M12 19.500h.01"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19"/>',
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>',
+  app: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  logs: '<path d="M4 6h16M4 10h10M4 14h16M4 18h8"/>',
   out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 const icon = name => { const s = el('span'); s.innerHTML = `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`; return s.firstChild; };
@@ -198,17 +200,13 @@ const OVERVIEW = {
   actions: () => [button('Add record', async () => recordForm(), 'primary', 'plus')],
   update(root) {
     const branches = allBranches(), online = branches.filter(x => x.b.online).length;
-    const kpi = (glyph, label, value) => el('div', { className: 'card kpi' }, el('i', {}, icon(glyph)), el('div', {}, el('span', { textContent: label }), el('b', { textContent: value })));
+    const figure = (label, value) => el('div', {}, el('span', { textContent: label }), el('b', { textContent: value }));
     const rows = [...branches].sort((a, b) => a.b.online - b.b.online || a.label.localeCompare(b.label)).map(x => el('tr', { className: 'click', onclick: () => { Object.assign(filters, { q: '', gym: x.g.id, status: '', method: '', type: '', page: 1 }); location.hash = '#/devices'; } },
       td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.g.name })), td(statusBadge(x.b.online)), el('td', { className: 'end', textContent: `${x.b.devices.length} ${x.b.devices.length === 1 ? 'device' : 'devices'}` })));
     root.replaceChildren(el('div', { className: 'stack' },
-      el('div', { className: 'kpis' }, kpi('device', 'Devices', allDevices().length), kpi('wifi', 'Branches online', `${online} of ${branches.length}`),
-        kpi('branch', 'Branches offline', branches.length - online), kpi('home', 'Gyms', data.gyms.length)),
-      el('div', { className: 'split' },
-        el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Branch status' }), el('a', { className: 'btn ghost sm', href: '#/branches', textContent: 'Manage' })),
-          rows.length ? table([th('Branch'), th('Status'), th('Devices', 'end')], rows) : empty('branch', 'No branches yet', 'Add a record, or add a gym and a branch.', button('Add gym', async () => addGym(), 'primary'))),
-        el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Quick actions' })), el('div', { className: 'quick' },
-          button('Add gym', async () => addGym(), '', 'plus'), el('a', { className: 'btn', href: '#/records' }, icon('table'), 'Records'), el('a', { className: 'btn', href: '#/files' }, icon('file'), 'Setup files'))))));
+      el('div', { className: 'summary' }, figure('Devices', allDevices().length), figure('Branches online', `${online} of ${branches.length}`), figure('Branches offline', branches.length - online), figure('Gyms', data.gyms.length)),
+      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Branches' }), el('a', { className: 'btn ghost sm', href: '#/branches', textContent: 'Manage' })),
+        rows.length ? table([th('Branch'), th('Status'), th('Devices', 'end')], rows) : empty('branch', 'No branches yet', 'Add a record, or add a gym and a branch.', button('Add gym', async () => addGym(), 'primary')))));
   },
 };
 
@@ -404,6 +402,189 @@ const FILES = {
   update() {},
 };
 
+const when = iso => iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const hours = s => s < 60 ? '0 min' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+async function appFiles(x, kind) {
+  const { files } = await api('app-files', { scope: x.key, kind });
+  show('drawer', head(kind === 'backup' ? 'SQL backups' : 'Log files', x.label), el('div', { className: 'd-body' },
+    files.length ? el('div', {}, ...files.map(f => el('div', { className: 'item' }, el('div', {}, f.name, el('small', { textContent: `${when(f.date)} · ${size(f.size)} · ${f.pc}` })),
+      el('div', { className: 'group' }, kind === 'backup' ? el('a', { className: 'btn sm primary', href: `#/db/${f.id}`, textContent: 'View data' }) : null,
+        el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
+      : el('p', { className: 'muted', textContent: 'Nothing received yet.' })),
+    el('div', { className: 'd-foot' }, el('button', { type: 'button', className: 'btn primary', textContent: 'Close', onclick: close })));
+}
+const appKey = x => ask('Create an app key?', 'The desktop app of this branch uses it. If the branch already has one, the old key stops working.', 'Create key', async () => {
+  const { key } = await api('app-key', idsOf(x));
+  show('', head('App key', x.label), el('div', { className: 'd-body' }, el('p', { className: 'muted', textContent: 'Copy it now and put it in the desktop app of this branch. It is shown only once.' }), el('code', { className: 'key', textContent: key })),
+    el('div', { className: 'd-foot' }, el('button', { type: 'button', className: 'btn', textContent: 'Copy key', onclick: () => copy(key) }), el('button', { type: 'button', className: 'btn primary', textContent: 'Done', onclick: close })));
+  return false;
+});
+const APPS = {
+  title: 'Apps', sub: 'Your desktop middleware: is it open, how much it is used, and the backups and logs it sends.',
+  actions: () => [],
+  mount(root) {
+    this.apps = []; this.results = el('div');
+    root.replaceChildren(el('div', { className: 'card' }, this.results));
+    clearInterval(this.timer);
+    this.timer = setInterval(() => { if (current()[0] !== 'apps') clearInterval(this.timer); else if (!document.querySelector('.menu[open]')) this.update(); }, 10000);
+  },
+  update() { run0(async () => { const [a, v] = await Promise.all([api('apps'), api('versions')]); this.apps = a.apps; this.latest = v.versions[0]?.version; this.draw(); }); },
+  // "v2.1.0" and "2.1" are the same release.
+  release(version) {
+    if (!this.latest || !version) return null;
+    const plain = v => v.trim().replace(/^v/i, '').replace(/(\.0)+$/, '');
+    const same = plain(version) === plain(this.latest);
+    return el('span', { className: `badge ${same ? 'on' : 'warn'}`, textContent: same ? 'Latest' : `Latest is ${this.latest}` });
+  },
+  draw() {
+    const rows = allBranches().flatMap(x => {
+      const found = this.apps.filter(a => `${a.gym}/${a.branch}` === x.key);
+      return (found.length ? found : [null]).map(a => el('tr', {},
+        td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.g.name })),
+        td(a ? el('span', { className: `badge ${a.open ? 'on' : 'off'}`, textContent: a.open ? 'Open' : 'Closed' }) : el('span', { className: 'muted', textContent: 'Not connected yet' })),
+        td(a?.pc || '—'), td(a?.version || '—', el('br'), a ? this.release(a.version) : null),
+        el('td', { textContent: when(a?.lastOpened) }), el('td', { textContent: when(a?.lastSeen) }),
+        td(a ? hours(a.today) : '—', a ? el('small', { textContent: `${hours(a.month)} in 30 days` }) : null),
+        el('td', { className: 'end' }, button('Backups', () => appFiles(x, 'backup'), 'sm'), el('a', { className: 'btn sm', href: `#/logs/${x.key}`, textContent: 'Logs' }), button('App key', async () => appKey(x), 'ghost sm'))));
+    });
+    this.results.replaceChildren(rows.length ? table([th('Branch'), th('App'), th('PC'), th('Version'), th('Last opened'), th('Last seen'), th('Used today'), th('', 'end')], rows)
+      : empty('branch', 'No branches yet', 'Add a branch first, then create its app key here.'));
+  },
+};
+
+const LOGS = {
+  title: 'Logs', sub: 'Log files from the desktop apps. They are deleted after 7 days.',
+  actions: () => [],
+  mount(root, only) {
+    this.only = only || ''; this.files = []; this.current = null; this.lines = []; this.q = ''; this.level = '';
+    const branch = select('branch', { '': 'All branches', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) }, this.only, { ariaLabel: 'Branch', onchange: () => { this.only = branch.value; this.update(); } });
+    this.list = el('div');
+    this.name = el('strong', { textContent: 'Choose a log on the left' });
+    this.info = el('span', { className: 'muted' });
+    this.body = el('div', { className: 'lines' });
+    const search = input('q', '', { type: 'search', placeholder: 'Find in this log', ariaLabel: 'Find in this log', oninput: e => { this.q = e.target.value.toLowerCase(); this.show(); } });
+    const level = select('level', { '': 'All lines', error: 'Errors only', warn: 'Errors and warnings' }, '', { ariaLabel: 'Level', onchange: () => { this.level = level.value; this.show(); } });
+    const wrap = el('button', { type: 'button', className: 'btn', textContent: 'Wrap lines', onclick: () => this.body.classList.toggle('wrap') });
+    this.download = el('a', { className: 'btn', textContent: 'Download', hidden: true });
+    root.replaceChildren(el('div', { className: 'logs' },
+      el('div', { className: 'log-list' }, el('div', { className: 'toolbar' }, branch), this.list),
+      el('div', { className: 'log-view' }, el('div', { className: 'toolbar' }, el('div', { className: 'search' }, icon('search'), search), level, wrap, this.download),
+        el('div', { className: 'card-head' }, this.name, this.info), this.body)));
+  },
+  update() {
+    run0(async () => {
+      this.files = (await api('app-files', this.only ? { kind: 'log', scope: this.only } : { kind: 'log' })).files;
+      this.drawList();
+      if (!this.current && this.files.length) this.open(this.files[0]);
+    });
+  },
+  drawList() {
+    const names = Object.fromEntries(allBranches().map(x => [x.key, x.label]));
+    this.list.replaceChildren(...(this.files.length ? this.files.map(f => el('button', { type: 'button', className: 'log-item', ariaCurrent: String(f.id === this.current?.id), onclick: () => this.open(f) },
+      f.name, el('small', { textContent: `${names[f.scope] || f.scope} · ${f.pc}` }), el('small', { textContent: `${when(f.date)} · ${size(f.size)}` })))
+      : [el('div', { className: 'empty', textContent: 'No logs received in the last 7 days.' })]));
+  },
+  open(file) {
+    this.current = file;
+    this.drawList();
+    this.name.textContent = file.name;
+    this.info.textContent = 'Loading…';
+    this.download.href = `/_pb/files/${file.id}`;
+    this.download.hidden = false;
+    run0(async () => {
+      const r = await api('log-text', { id: file.id });
+      if (this.current !== file) return;      // another log was chosen meanwhile
+      this.lines = r.text.replace(/\r?\n$/, '').split(/\r?\n/);
+      this.cut = r.cut;
+      this.show();
+      this.body.scrollTop = this.body.scrollHeight;      // the newest lines are at the end
+    });
+  },
+  show() {
+    const level = line => /\b(error|fatal|exception|fail(ed|ure)?)\b/i.test(line) ? 'error' : /\bwarn(ing)?\b/i.test(line) ? 'warn' : '';
+    const rows = [], limit = 5000;
+    let matches = 0;
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const text = this.lines[i], kind = level(text), at = this.q ? text.toLowerCase().indexOf(this.q) : -1;
+      if ((this.q && at < 0) || (this.level === 'error' && kind !== 'error') || (this.level === 'warn' && !kind)) continue;
+      if (++matches > limit) continue;
+      const content = at < 0 ? [text] : [text.slice(0, at), el('mark', { textContent: text.slice(at, at + this.q.length) }), text.slice(at + this.q.length)];
+      rows.push(el('div', { className: `line ${kind}` }, el('i', { textContent: i + 1 }), el('span', {}, ...content)));
+    }
+    this.body.replaceChildren(...(rows.length ? rows.reverse() : [el('div', { className: 'empty', textContent: 'No lines match.' })]));
+    this.info.textContent = `${matches} of ${this.lines.length} lines${matches > limit ? `, showing the last ${limit}` : ''}${this.cut ? ' · only the end of this big log is shown' : ''}`;
+  },
+};
+
+// Spreadsheet programs run cells that start with = + - @, so those are made plain text.
+const csvCell = v => { let t = v === null ? '' : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`; return `"${t.replace(/"/g, '""')}"`; };
+const DBVIEW = {
+  title: 'Database', sub: 'The tables inside one SQL backup. Read only: nothing here changes the backup.',
+  actions: () => [el('a', { className: 'btn', href: '#/apps', textContent: 'Back to apps' })],
+  mount(root, id) {
+    this.id = id; this.tables = []; this.current = null; this.data = null; this.limit = 200; this.q = ''; this.find = '';
+    this.list = el('div', {}, el('div', { className: 'empty', textContent: 'Opening the backup…' }));
+    this.name = el('strong', { textContent: 'Choose a table on the left' });
+    this.info = el('span', { className: 'muted' });
+    this.body = el('div', { className: 'db-rows' });
+    const tableSearch = input('t', '', { type: 'search', placeholder: 'Find a table', ariaLabel: 'Find a table', oninput: e => { this.find = e.target.value.toLowerCase(); this.drawList(); } });
+    const search = input('q', '', { type: 'search', placeholder: 'Find in the loaded rows', ariaLabel: 'Find in the loaded rows', oninput: e => { this.q = e.target.value.toLowerCase(); this.draw(); } });
+    this.more = el('button', { type: 'button', className: 'btn', textContent: 'Load more', hidden: true, onclick: () => { this.limit = Math.min(this.limit * 5, 5000); this.load(); } });
+    this.csv = el('button', { type: 'button', className: 'btn', textContent: 'Export CSV', hidden: true, onclick: () => this.export() });
+    root.replaceChildren(el('div', { className: 'logs' },
+      el('div', { className: 'log-list' }, el('div', { className: 'toolbar' }, tableSearch), this.list),
+      el('div', { className: 'log-view' }, el('div', { className: 'toolbar' }, el('div', { className: 'search' }, icon('search'), search), this.more, this.csv),
+        el('div', { className: 'card-head' }, this.name, this.info), this.body)));
+    run0(async () => {
+      try {
+        const { tables } = await api('db-tables', { id });
+        if (this.id !== id) return;
+        this.tables = tables;
+        this.drawList();
+      } catch (x) { this.list.replaceChildren(el('div', { className: 'empty', textContent: x.message })); }
+    });
+  },
+  update() {},          // a backup does not change while it is open
+  drawList() {
+    const list = this.tables.filter(t => !this.find || t.name.toLowerCase().includes(this.find));
+    this.list.replaceChildren(...(list.length ? list.map(t => el('button', { type: 'button', className: 'log-item', ariaCurrent: String(t === this.current), onclick: () => { this.current = t; this.limit = 200; this.drawList(); this.load(); } },
+      t.name, el('small', { textContent: `${t.company ? `${t.company} · ` : ''}${t.rows ?? '?'} rows` })))
+      : [el('div', { className: 'empty', textContent: 'No tables.' })]));
+  },
+  load() {
+    const t = this.current, limit = this.limit;
+    this.data = null;
+    this.name.textContent = t.name;
+    this.info.textContent = 'Loading…';
+    this.body.replaceChildren();
+    this.more.hidden = this.csv.hidden = true;
+    run0(async () => {
+      try {
+        const data = await api('db-rows', { id: this.id, table: t.name, company: t.company, limit });
+        if (this.current !== t || this.limit !== limit) return;      // another table was chosen meanwhile
+        this.data = data;
+        this.more.hidden = data.rows.length < limit || limit >= 5000;
+        this.csv.hidden = !data.rows.length;
+        this.draw();
+      } catch (x) { if (this.current === t) { this.info.textContent = ''; this.body.replaceChildren(el('div', { className: 'empty', textContent: x.message })); } }
+    });
+  },
+  matching() { return this.data.rows.filter(r => !this.q || r.some(v => String(v).toLowerCase().includes(this.q))); },
+  draw() {
+    if (!this.data) return;
+    const { columns, rows, skipped } = this.data, list = this.matching(), shown = list.slice(0, 1000);
+    this.body.replaceChildren(shown.length ? table(columns.map(c => th(c)), shown.map(r => el('tr', {}, ...r.map(v => el('td', { textContent: v === null ? 'NULL' : String(v), className: v === null ? 'muted' : '', title: 'Click to copy', onclick: () => copy(String(v ?? '')) })))))
+      : el('div', { className: 'empty', textContent: rows.length ? 'No rows match.' : 'This table is empty.' }));
+    this.info.textContent = `${list.length} of ${this.current.rows ?? rows.length} rows${list.length > shown.length ? ', showing 1000' : ''}${skipped.length ? ` · cannot show: ${skipped.join(', ')}` : ''}`;
+  },
+  export() {
+    const text = [this.data.columns, ...this.matching()].map(r => r.map(csvCell).join(',')).join('\r\n');
+    const link = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' })), download: `${this.current.name}.csv` });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  },
+};
+
 const IMPORT = {
   title: 'Import old records', sub: 'From Excel, CSV or PDF. You see everything before it is saved.',
   actions: () => [el('a', { className: 'btn', href: '#/records', textContent: 'Back to records' })],
@@ -455,11 +636,11 @@ const IMPORT = {
 };
 
 // ---------- shell ----------
-const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'] };
+const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], apps: [APPS, 'app', 'Apps'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'], db: [DBVIEW, 'table', 'Database'] };
 const current = () => { const [name, ...rest] = location.hash.replace(/^#\//, '').split('/'); return [name in PAGES ? name : 'overview', rest.join('/')]; };
 function nav() {
-  const here = current()[0].replace('import', 'records'), counts = { records: allDevices().length, devices: allDevices().length, branches: allBranches().length };
-  $('nav').replaceChildren(...Object.entries(PAGES).filter(([name]) => name !== 'import').map(([name, [, glyph, label]]) => el('a', { className: 'nav', href: `#/${name}`, ariaCurrent: name === here ? 'page' : 'false' },
+  const here = current()[0].replace('import', 'records').replace('db', 'apps'), counts = { records: allDevices().length, devices: allDevices().length, branches: allBranches().length };
+  $('nav').replaceChildren(...Object.entries(PAGES).filter(([name]) => name !== 'import' && name !== 'db').map(([name, [, glyph, label]]) => el('a', { className: 'nav', href: `#/${name}`, ariaCurrent: name === here ? 'page' : 'false' },
     icon(glyph), label, loaded && counts[name] !== undefined ? el('em', { textContent: counts[name] }) : null)));
 }
 function mount() {
@@ -494,8 +675,9 @@ async function refresh() {
   const key = JSON.stringify(data);
   if (key !== shown) { shown = key; update(); }
 }
+setInterval(() => { if (loaded && current()[0] === 'logs') LOGS.update(); }, 30000);
 const theme = t => { document.documentElement.dataset.theme = t; };
-theme(localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+theme(localStorage.getItem('theme') || 'light');
 $('foot').replaceChildren(
   el('button', { type: 'button', className: 'nav', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('theme', t); theme(t); } }, icon('sun'), 'Light / dark'),
   el('a', { className: 'nav', href: '/_pb/logout' }, icon('out'), 'Sign out'));

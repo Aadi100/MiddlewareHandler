@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from pymongo.errors import PyMongoError
 
 from . import config
-from .controllers import admin_controller, auth_controller, proxy_controller, tunnel_controller
+from .controllers import admin_controller, app_controller, auth_controller, proxy_controller, tunnel_controller
 from .services import auth
 from .services.http import read_head, reply
 from .views import render
@@ -20,6 +20,9 @@ async def route(req, reader, writer):
 
     if parts.path.startswith('/_tunnel/'):
         return await tunnel_controller.handle(req, parts, reader, writer)
+    # The desktop apps sign in with their own key, not with the dashboard password.
+    if parts.path.startswith('/api/v1/') and not host.endswith('.' + base):     # device addresses keep their own /api
+        return await app_controller.handle(req, method, parts, reader, writer)
     if parts.path == '/_pb/login' and method == 'POST':
         return await auth_controller.login(req, reader, writer)
     if parts.path == '/_pb/logout':

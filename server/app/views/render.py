@@ -1,5 +1,5 @@
 """Turns templates and data into response bodies."""
-import json
+import base64, json
 from html import escape
 from pathlib import Path
 from string import Template
@@ -7,6 +7,7 @@ from string import Template
 from ..models import record
 
 VIEWS = Path(__file__).parent
+LOGO = 'data:image/x-icon;base64,' + base64.b64encode((VIEWS / 'assets/favicon.ico').read_bytes()).decode()
 
 
 def _read(name):
@@ -15,7 +16,7 @@ def _read(name):
 
 def _page(title, template, **values):
     body = Template(_read(template)).substitute({k: escape(v) for k, v in values.items()})
-    return Template(_read('layout.html')).substitute(title=title, css=_read('style.css'), body=body)
+    return Template(_read('layout.html')).substitute(title=title, css=_read('style.css'), body=body, logo=LOGO)
 
 
 def login(error=''):
@@ -37,7 +38,7 @@ def unknown_device():
 
 def dashboard():
     """One response: the page with its styles and script put in."""
-    return _read('dashboard.html').replace('/*css*/', _read('assets/app.css')).replace('/*js*/', _read('assets/app.js'))
+    return _read('dashboard.html').replace('/*css*/', _read('assets/app.css')).replace('/*js*/', _read('assets/app.js')).replace('/*logo*/', LOGO)
 
 
 def as_json(data):

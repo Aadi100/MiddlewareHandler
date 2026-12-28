@@ -4,8 +4,22 @@ import asyncio, sys
 from pymongo.errors import PyMongoError
 
 from . import config, database
+from .models import files
 from .router import handle
-from .services import auth, vault
+from .services import auth, dbreader, vault
+
+
+async def cleanup():
+    """Old logs and unused unpacked backups are removed when the server starts and then every few minutes."""
+    dbreader.clean(everything=True)
+    while True:
+        dbreader.clean()
+        try:
+            if count := await files.delete_old_logs():
+                print(f'removed {count} logs older than {files.KEEP_LOG_DAYS} days', flush=True)
+        except PyMongoError as e:
+            print(f'cleanup: {e}', flush=True)
+        await asyncio.sleep(300)
 
 
 async def main():
@@ -18,4 +32,5 @@ async def main():
     server = await asyncio.start_server(handle, config.HOST, config.PORT)
     print(f'MiddlewareHandler relay on {config.HOST}:{config.PORT}, database {config.MONGO_DB}', flush=True)
     async with server:
+        cleaner = asyncio.create_task(cleanup())      # kept, so the task is not garbage collected
         await server.serve_forever()
