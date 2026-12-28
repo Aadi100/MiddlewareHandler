@@ -70,7 +70,7 @@ Open `https://middleware.yourdomain.com`, sign in, add a gym, then a branch. Cop
 
 ## 4. Each branch laptop (Windows)
 Extract the zip, open `agent`, double-click `install.bat`. Enter the domain and that branch's key, Save, Start.
-Each branch needs its own key. `uninstall.bat` removes it.
+Each branch needs its own key. The domain and key are stored encrypted (Windows DPAPI) in `%ProgramData%\MiddlewareHandler\config.json`. `uninstall.bat` removes it.
 
 ## Run locally
 `pip install -r server/requirements.txt`, set `domain` to `localhost.test` and a password in `server/config.json`,
@@ -99,7 +99,8 @@ Gym and branch ids are the name in lowercase without spaces.
 - **Records** is the installation sheet: one row per device, linked to its gym and branch.
 - **Import** (a button on Records) reads `.xlsx`, `.csv`, `.pdf` or pasted cells and shows a preview before saving. One row of column
   titles must include `Gym` and `ip`. PDF tables are best-effort, so check the preview.
-- **Setup files** are stored in MongoDB, up to 500 MB each (`maxUploadMB` in `config.json`, and `client_max_body_size` in Nginx).
+- **Setup files** has a **Middleware versions** tab (number, date, changes, file; the newest date is marked Latest)
+  and an **Other files** tab. Files are stored in MongoDB, up to 500 MB each (`maxUploadMB` in `config.json`, and `client_max_body_size` in Nginx).
 - Upgrading from the file-based version: an existing `registry.json` is imported once, when the database is empty.
   Branch keys keep working.
 - Turn off laptop sleep and reserve device IPs in each branch router.

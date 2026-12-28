@@ -326,9 +326,7 @@ const BRANCHES = {
   },
 };
 
-const FILES = {
-  title: 'Setup files', sub: 'Installers and documents, shared or kept with one branch.',
-  actions: () => [],
+const OTHER_FILES = {
   mount(root, scope) {
     const scopes = { '': 'Shared (all branches)', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) };
     let only = scope in scopes && scope ? scope : null;
@@ -357,6 +355,51 @@ const FILES = {
       el('div', { className: 'card pad stack' }, field('Save uploads to', target), zone, progress),
       el('div', { className: 'card' }, el('div', { className: 'toolbar' }, filter), list)));
     run(load);
+  },
+};
+
+const day = iso => iso.split('-').reverse().join('/');
+const VERSIONS = {
+  mount(root) {
+    const list = el('div');
+    const load = async () => {
+      const { versions } = await api('versions');
+      list.replaceChildren(versions.length ? table([th('Version'), th('Release date'), th('What changed'), th('File'), th('', 'end')], versions.map((v, i) => el('tr', {},
+        td(el('strong', { textContent: v.version }), i ? null : el('span', { className: 'badge on latest', textContent: 'Latest' })),
+        el('td', { textContent: day(v.date) }), el('td', { className: 'notes', textContent: v.notes || '—' }), td(v.name, el('small', { textContent: size(v.size) })),
+        el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/_pb/files/${v.id}`, textContent: 'Download' }),
+          button('Delete', async () => ask(`Delete version ${v.version}?`, 'The file is removed. This cannot be undone.', 'Delete version', async () => { await api('file-delete', { id: v.id }); await load(); }), 'ghost sm')))))
+        : empty('file', 'No versions yet', 'Add your first middleware release.', button('Add version', async () => this.add(), 'primary')));
+    };
+    this.load = load;
+    root.replaceChildren(el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Version history' }), button('Add version', async () => this.add(), 'primary sm', 'plus')), list));
+    run(load);
+  },
+  add() {
+    const now = new Date(), today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const status = el('p', { className: 'muted', role: 'status' });
+    dialog('Add version', [
+      field('Version number', input('version', '', { required: true, maxLength: 30, placeholder: '2.1' }), 'half'),
+      field('Release date', input('date', today, { type: 'date', required: true }), 'half'),
+      field('What changed', el('textarea', { name: 'notes', maxLength: 1000, className: 'prose' })),
+      field('File', input('file', '', { type: 'file', required: true })), status,
+    ], 'Upload version', async ({ file, ...details }) => {
+      status.textContent = `Uploading ${file.name}…`;
+      try { await send('/_pb/files?' + new URLSearchParams({ kind: 'version', name: file.name, ...details }), file); }
+      finally { status.textContent = ''; }
+      await this.load();
+      toast(`Version ${details.version} saved.`);
+    });
+  },
+};
+const FILES = {
+  title: 'Setup files', sub: 'Middleware versions, installers and documents.',
+  actions: () => [],
+  mount(root, arg) {
+    const other = !!arg, body = el('div');
+    const tab = (href, label, here) => el('a', { href, textContent: label, ariaCurrent: here ? 'page' : 'false' });
+    root.replaceChildren(el('div', { className: 'stack' }, el('div', { className: 'tabs' }, tab('#/files', 'Middleware versions', !other), tab('#/files/other', 'Other files', other)), body));
+    if (other) OTHER_FILES.mount(body, arg); else VERSIONS.mount(body);
   },
   update() {},
 };

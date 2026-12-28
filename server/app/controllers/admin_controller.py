@@ -99,6 +99,8 @@ async def dispatch(action, body):
     if action == 'files':
         scope = body.get('scope')
         return {'files': await files.listing(None if scope is None else await file_scope(scope))}
+    if action == 'versions':
+        return {'versions': await files.versions()}
     if action == 'file-delete':
         await files.delete(body.get('id'))
         return {}
@@ -153,12 +155,15 @@ async def upload(req, parts, reader, writer):
     if not 0 < size <= config.MAX_UPLOAD:
         return await answer_json(writer, '413 Payload Too Large', {'error': f'Files can be up to {config.MAX_UPLOAD >> 20} MB.'})
     q = parse_qs(parts.query)
+    one = lambda key: q.get(key, [''])[0]
     try:
-        scope = await file_scope(q.get('scope', [''])[0])
+        scope, details = await file_scope(one('scope')), None
+        if one('kind') == 'version':
+            scope, details = '', await files.check_version(one('version'), one('date'), one('notes'))
     except ValueError as e:
         return await answer_json(writer, '400 Bad Request', {'error': str(e)})
     name = re.sub(r'[\x00-\x1f/\\]', '', q.get('name', [''])[0])[-150:] or 'file'
-    stream = files.new_upload(scope, name)
+    stream = files.new_upload(scope, name, details)
     try:
         while size:
             data = await asyncio.wait_for(reader.read(min(size, 262144)), 60)
