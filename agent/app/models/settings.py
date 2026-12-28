@@ -23,7 +23,7 @@ def update(domain, key):
     """Returns True if a new key was saved."""
     domain = str(domain).strip().lower()
     if not re.fullmatch(r'([a-z0-9-]+\.)+[a-z]{2,}', domain):
-        raise ValueError('Domain must look like dev.yourdomain.com')
+        raise ValueError('Domain must look like middleware.yourdomain.com')
     cfg['domain'] = domain
     if key:
         cfg['key'] = str(key).strip()

@@ -1,5 +1,5 @@
 {
-  "domain": "dev.yourdomain.com",
+  "domain": "middleware.yourdomain.com",
   "password": "CHANGE_ME_web_login_password",
   "port": 8765,
   "mongoUri": "mongodb://127.0.0.1:27017",

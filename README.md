@@ -1,15 +1,15 @@
 # MiddlewareHandler
 
-Browser -> https://GYM-BRANCH-DEVICE.dev.yourdomain.com -> VPS (server) <- laptop (agent) -> device
+Browser -> https://GYM-BRANCH-DEVICE.middleware.yourdomain.com -> VPS (server) <- laptop (agent) -> device
 
 The laptop connects out to the VPS, so the laptop's router needs no changes.
 
 ## 1. Domain
-Add two A records pointing to your VPS public IP: `dev` and `*.dev`.
-Use a subdomain like `dev.` as the base, so the login cookie is not shared with your other sites.
+Add two A records pointing to your VPS public IP: `middleware` and `*.middleware`.
+Use a subdomain like `middleware.` as the base, so the login cookie is not shared with your other sites.
 
 ## 2. VPS (Ubuntu/Debian with Nginx, other apps can stay as they are)
-Needs Python 3.9+, MongoDB and Nginx. Run the commands as root. Replace `dev.yourdomain.com` with your domain.
+Needs Python 3.9+, MongoDB and Nginx. Run the commands as root. Replace `middleware.yourdomain.com` with your domain.
 
 **Check first**
 ```
@@ -42,7 +42,7 @@ systemctl status middlewarehandler
 **Certificate** (a wildcard needs a DNS check; certbot shows two TXT records to add)
 ```
 certbot certonly --manual --preferred-challenges dns --cert-name middlewarehandler \
-  -d dev.yourdomain.com -d '*.dev.yourdomain.com'
+  -d middleware.yourdomain.com -d '*.middleware.yourdomain.com'
 ```
 A manual certificate does not renew itself: repeat this command before 90 days, then `systemctl reload nginx`.
 If your DNS provider has a certbot plugin (for example Cloudflare), use it to renew automatically.
@@ -50,7 +50,7 @@ Do not use `certbot --nginx` for this; it edits Nginx files.
 
 **Nginx** (adds one new file, edits no existing one)
 ```
-sed 's/dev\.yourdomain\.com/YOUR.DOMAIN/g' /opt/middlewarehandler/deploy/nginx.conf \
+sed 's/middleware\.yourdomain\.com/YOUR.DOMAIN/g' /opt/middlewarehandler/deploy/nginx.conf \
   > /etc/nginx/sites-available/zz-middlewarehandler.conf
 ln -s /etc/nginx/sites-available/zz-middlewarehandler.conf /etc/nginx/sites-enabled/
 nginx -t && systemctl reload nginx
@@ -66,7 +66,7 @@ systemctl disable --now middlewarehandler
 ```
 
 ## 3. Dashboard
-Open `https://dev.yourdomain.com`, sign in, add a gym, then a branch. Copy the branch key (shown once).
+Open `https://middleware.yourdomain.com`, sign in, add a gym, then a branch. Copy the branch key (shown once).
 
 ## 4. Each branch laptop (Windows)
 Extract the zip, open `agent`, double-click `install.bat`. Enter the domain and that branch's key, Save, Start.
@@ -88,7 +88,7 @@ server/app/            agent/app/
 `server.py` and `agent.py` only start the app. `server/app/router.py` maps requests to controllers.
 
 ## Links
-`https://dev.yourdomain.com/gym/branch/device`, for example `/fitzone/gulshan/door`.
+`https://middleware.yourdomain.com/gym/branch/device`, for example `/fitzone/gulshan/door`.
 `?gym=fitzone&branch=gulshan&device=door` works too. A number (`/fitzone/gulshan/67`) opens the IP ending in .67.
 Gym and branch ids are the name in lowercase without spaces.
 
