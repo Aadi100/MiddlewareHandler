@@ -19,4 +19,8 @@ MONGO_DB = cfg.get('database', 'middlewarehandler')
 COOKIE, TTL = 'pb_session', 7 * 24 * 3600
 
 # Data file of the version without a database. Imported once if the database is empty.
-LEGACY_REGISTRY = Path(os.environ.get('STATE_DIRECTORY', ROOT)) / 'registry.json'
+STATE_DIR = Path(os.environ.get('STATE_DIRECTORY', ROOT))
+LEGACY_REGISTRY = STATE_DIR / 'registry.json'
+
+RECORD_KEY = STATE_DIR / 'record.key'       # decrypts the saved passwords
+MAX_UPLOAD = cfg.get('maxUploadMB', 500) * 1024 * 1024

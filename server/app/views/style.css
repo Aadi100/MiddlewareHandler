@@ -1,9 +1,36 @@
-:root{--bg:#f4f5f7;--card:#fff;--text:#14161a;--muted:#646b78;--line:#dfe2e7;--accent:#3454d1}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--text:#eef0f4;--muted:#9aa1ae;--line:#2a2f38;--accent:#7690ff}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif;padding:16px}
-main{width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px}
-h1{font-size:19px;margin:0 0 4px}p{margin:0 0 20px;color:var(--muted)}
-input,button{width:100%;font:inherit;border-radius:9px;padding:11px 13px}
-input{border:1px solid var(--line);background:transparent;color:inherit;margin-bottom:12px}
-button{border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+:root{--bg:#f6f7f9;--surface:#fff;--sunken:#fafbfc;--text:#101828;--muted:#5d6779;--line:#e4e7ec;--strong:#d0d5dd;--accent:#3b5bdb;--accent-hover:#3249b8;--accent-soft:#eef2ff;--ok:#067647;--ok-soft:#ecfdf3;--warn:#b54708;--bad:#b42318;--bad-soft:#fef3f2;--shadow:0 1px 2px rgb(16 24 40/.06),0 1px 3px rgb(16 24 40/.08);--pop:0 12px 28px rgb(16 24 40/.16);color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--surface:#13161d;--sunken:#10131a;--text:#eceef2;--muted:#949db0;--line:#232833;--strong:#323948;--accent:#5573f0;--accent-hover:#6a85f5;--accent-soft:#1a2142;--ok:#47cd89;--ok-soft:#0d2a1e;--warn:#fdb022;--bad:#f97066;--bad-soft:#2e1413;--shadow:0 1px 2px rgb(0 0 0/.4);--pop:0 12px 28px rgb(0 0 0/.55);color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+button,input,select{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 13px;border:1px solid var(--strong);border-radius:8px;background:var(--surface);color:var(--text);font-weight:550;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer;box-shadow:var(--shadow)}
+.btn:hover{background:var(--sunken);border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.danger{background:#b42318;border-color:#b42318;color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;box-shadow:none;color:var(--muted)}
+.btn.ghost:hover{background:var(--accent-soft);color:var(--text)}
+.btn:disabled{opacity:.45;cursor:default;pointer-events:none}
+.btn svg{width:15px;height:15px;flex:none}
+input,select{height:38px;width:100%;padding:0 12px;border:1px solid var(--strong);border-radius:8px;background:var(--surface);outline:0}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.muted{color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border:1px solid var(--line);border-radius:99px;background:var(--sunken);color:var(--muted);font-size:12px;font-weight:550;white-space:nowrap}
+.badge.on{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+.badge.on::before,.badge.off::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--accent);color:#fff;flex:none}
+.mark svg{width:18px;height:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px}
+body{min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--pop);padding:32px}
+h1{font-size:19px;font-weight:650;letter-spacing:-.01em;margin-bottom:6px}
+p{color:var(--muted);margin-bottom:22px}
+form{display:grid;gap:12px}
+input{height:42px}
+button{width:100%;height:42px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+button:hover{background:var(--accent-hover)}
+.mark{width:40px;height:40px;margin-bottom:18px}
+.mark svg{width:22px;height:22px}

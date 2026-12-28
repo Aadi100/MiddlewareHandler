@@ -2,4 +2,5 @@ __pycache__/
 node_modules/
 registry.json
 registry.tmp
+record.key
 agent/config.json

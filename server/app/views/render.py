@@ -4,6 +4,8 @@ from html import escape
 from pathlib import Path
 from string import Template
 
+from ..models import record
+
 VIEWS = Path(__file__).parent
 
 
@@ -42,10 +44,10 @@ def as_json(data):
 
 
 def state_tree(domain, gyms, branches, online):
-    """The dashboard's data. Key hashes are never included."""
+    """The dashboard's data. Key hashes, logins and passwords are never included."""
     return {'domain': domain, 'gyms': [
         {'id': g['_id'], 'name': g['name'], 'branches': [
             {'id': b['branch'], 'name': b['name'], 'online': online((b['gym'], b['branch'])), 'subnet': b['subnet'],
-             'devices': [{'id': n, **d} for n, d in b['devices'].items()]}
+             'devices': [{'id': n, **record.only(d, record.LIST)} for n, d in b['devices'].items()]}
             for b in branches if b['gym'] == g['_id']]}
         for g in gyms]}

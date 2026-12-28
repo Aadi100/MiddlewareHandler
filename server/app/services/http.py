@@ -71,9 +71,10 @@ async def copy_chunked(reader, writer):
         await copy_exact(reader, writer, size + 2)
 
 
-async def reply(writer, status, body='', headers=()):
+async def reply(writer, status, body='', headers=(), kind='text/html'):
     data = body.encode()
-    lines = [f'HTTP/1.1 {status}', 'Content-Type: text/html; charset=utf-8', 'Cache-Control: no-store',
+    lines = [f'HTTP/1.1 {status}', f'Content-Type: {kind}; charset=utf-8', 'Cache-Control: no-store',
+             'X-Content-Type-Options: nosniff',
              f'Content-Length: {len(data)}', 'Connection: close', *[f'{k}: {v}' for k, v in headers]]
     writer.write(('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1') + data)
     await writer.drain()

@@ -4,6 +4,8 @@ import hashlib, ipaddress, secrets, time
 from pymongo.errors import DuplicateKeyError
 
 from ..database import db
+from ..services import vault
+from . import record
 from .validators import NAME, NUMBER, SUBNET, display_name, slug
 
 
@@ -122,7 +124,19 @@ async def save_device(branch, data):
         raise ValueError('Device type must be member or staff.')
     device = {'ip': str(parsed), 'port': port, 'location': value('location', '')[:60],
               'department': value('department', '')[:60], 'method': method, 'type': kind}
+    for key in record.PLAIN:
+        device[key] = value(key, '')[:record.LIMIT]
+    for key in record.SECRET:
+        device[key] = vault.lock(str(data[key]).strip()[:record.LIMIT]) if key in data else old.get(key, '')
     await _update(branch['gym'], branch['branch'], {'$set': {f'devices.{name}': device}})
+
+
+def full_record(branch, dev):
+    """One device with its passwords readable."""
+    device = branch['devices'].get(dev)
+    if not device:
+        raise ValueError('Unknown device.')
+    return {**device, **{k: vault.unlock(device.get(k, '')) for k in record.SECRET}}
 
 
 async def delete_device(g, b, dev):

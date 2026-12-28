@@ -94,6 +94,10 @@ Gym and branch ids are the name in lowercase without spaces.
 
 ## Notes
 - Server data is in the `middlewarehandler` MongoDB database. Back it up with `mongodump --db middlewarehandler`.
+- Device passwords and API keys are encrypted with `record.key` in `/var/lib/middlewarehandler/`. Back up that file
+  too, and keep it apart from the database backup. Without it the saved passwords cannot be read.
+- **Import records** takes cells pasted from a spreadsheet. The first row holds the column titles (`Gym` and `ip` are required).
+- **Setup files** are stored in MongoDB, up to 500 MB each (`maxUploadMB` in `config.json`, and `client_max_body_size` in Nginx).
 - Upgrading from the file-based version: an existing `registry.json` is imported once, when the database is empty.
   Branch keys keep working.
 - Turn off laptop sleep and reserve device IPs in each branch router.

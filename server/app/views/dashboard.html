@@ -3,62 +3,115 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MiddlewareHandler dashboard</title>
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--text:#14161a;--muted:#646b78;--line:#dfe2e7;--accent:#3454d1;--ok:#168a55;--bad:#c4372f}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--text:#eef0f4;--muted:#9aa1ae;--line:#2a2f38;--accent:#7690ff;--ok:#43c488;--bad:#ff7a70}}
+:root{--bg:#f6f7f9;--surface:#fff;--sunken:#fafbfc;--text:#101828;--muted:#5d6779;--line:#e4e7ec;--strong:#d0d5dd;--accent:#3b5bdb;--accent-hover:#3249b8;--accent-soft:#eef2ff;--ok:#067647;--ok-soft:#ecfdf3;--warn:#b54708;--bad:#b42318;--bad-soft:#fef3f2;--shadow:0 1px 2px rgb(16 24 40/.06),0 1px 3px rgb(16 24 40/.08);--pop:0 12px 28px rgb(16 24 40/.16);color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--surface:#13161d;--sunken:#10131a;--text:#eceef2;--muted:#949db0;--line:#232833;--strong:#323948;--accent:#5573f0;--accent-hover:#6a85f5;--accent-soft:#1a2142;--ok:#47cd89;--ok-soft:#0d2a1e;--warn:#fdb022;--bad:#f97066;--bad-soft:#2e1413;--shadow:0 1px 2px rgb(0 0 0/.4);--pop:0 12px 28px rgb(0 0 0/.55);color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px 16px}
-.wrap{max-width:820px;margin:auto;display:grid;gap:16px}
-header{display:flex;justify-content:space-between;align-items:center;gap:12px}
-h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}h3{font-size:15px;margin:0}
-a{color:var(--accent)}
-.muted{color:var(--muted);font-size:13px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:14px}
-.branch{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:10px}
-.head,.dev{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.head .grow,.dev .grow{flex:1;min-width:160px;overflow-wrap:anywhere}
-.pill{font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:99px;padding:2px 10px;color:var(--muted)}
-.pill.on{color:var(--ok);border-color:var(--ok)}
-form{display:flex;gap:8px;flex-wrap:wrap}
-select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 10px;flex:1;min-width:130px}
-.filters{display:flex;gap:8px;flex-wrap:wrap}.filters input{flex:2;min-width:200px}
-.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-input{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:9px;padding:8px 12px;flex:1;min-width:110px}
-button,.btn{font:inherit;font-size:13px;font-weight:600;border-radius:9px;padding:8px 13px;cursor:pointer;border:1px solid var(--line);background:transparent;color:inherit;text-decoration:none}
-.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.danger{color:var(--bad)}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+button,input,select{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 13px;border:1px solid var(--strong);border-radius:8px;background:var(--surface);color:var(--text);font-weight:550;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer;box-shadow:var(--shadow)}
+.btn:hover{background:var(--sunken);border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.danger{background:#b42318;border-color:#b42318;color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;box-shadow:none;color:var(--muted)}
+.btn.ghost:hover{background:var(--accent-soft);color:var(--text)}
+.btn:disabled{opacity:.45;cursor:default;pointer-events:none}
+.btn svg{width:15px;height:15px;flex:none}
+input,select{height:38px;width:100%;padding:0 12px;border:1px solid var(--strong);border-radius:8px;background:var(--surface);outline:0}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--text);max-width:420px;padding:22px}
-dialog code{display:block;overflow-wrap:anywhere;padding:12px;border:1px dashed var(--line);border-radius:9px;margin:12px 0;user-select:all}
-#msg{margin:0;min-height:22px;color:var(--bad)}
-
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
-.stat b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
-.toggle{border:0;padding:0;font-size:18px;text-align:left;flex:1;min-width:150px}
-dialog{width:min(440px,calc(100vw - 32px))}
-dialog::backdrop{background:#0008}
-dialog form{display:grid;gap:12px}
-label{display:grid;gap:4px;font-size:13px;font-weight:600}
-label input,label select{font-size:15px;font-weight:400;width:100%}
-.actions{display:flex;gap:8px;justify-content:flex-end}
-.empty{text-align:center;color:var(--muted);padding:28px}
-#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100vw - 32px)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.muted{color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border:1px solid var(--line);border-radius:99px;background:var(--sunken);color:var(--muted);font-size:12px;font-weight:550;white-space:nowrap}
+.badge.on{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+.badge.on::before,.badge.off::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--accent);color:#fff;flex:none}
+.mark svg{width:18px;height:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px}
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top>div,main{max-width:1080px;margin:auto;padding-inline:20px}
+.top>div{display:flex;align-items:center;justify-content:space-between;height:60px}
+main{padding-block:28px 48px;display:grid;gap:20px}
+.title{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stat{padding:14px 18px}
+.stat span{color:var(--muted);font-size:13px}
+.stat b{display:block;font-size:26px;font-weight:650;line-height:1.3;font-variant-numeric:tabular-nums}
+.filters{display:grid;grid-template-columns:1fr repeat(3,180px);gap:10px}
+#gyms{display:grid;gap:28px}
+.gym{display:grid;gap:12px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.toggle{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:4px 0;cursor:pointer;font-size:16px;font-weight:650;text-align:left}
+.toggle svg{width:16px;height:16px;color:var(--muted);transition:transform .15s}
+.toggle[aria-expanded=false] svg{transform:rotate(-90deg)}
+.branch>.bar{padding:14px 18px}
+h3{font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hint{color:var(--muted);font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}
+code{font:12px/1.6 ui-monospace,"Cascadia Mono",Consolas,monospace}
+.hint code{background:var(--sunken);border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--text)}
+.row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.9fr) minmax(0,1.6fr) auto;align-items:center;gap:14px;padding:12px 18px;border-top:1px solid var(--line)}
+.row.head{padding-block:7px;background:var(--sunken);color:var(--muted);font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.row.head span:last-child{width:200px}
+.row strong{font-weight:600}
+.link{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.actions{display:flex;gap:6px;justify-content:flex-end;width:200px}
+.note{padding:22px 18px;border-top:1px solid var(--line);color:var(--muted);text-align:center}
+.found{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 18px;border-top:1px solid var(--line);background:var(--accent-soft);border-radius:0 0 12px 12px}
+.found strong{font-size:13px;margin-right:4px}
+.empty{padding:48px 20px;text-align:center;color:var(--muted)}
+.menu{position:relative}
+.menu summary{list-style:none;width:34px;padding:0}
+.menu summary::-webkit-details-marker{display:none}
+.menu>div{position:absolute;right:0;top:calc(100% + 6px);z-index:10;min-width:176px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--pop)}
+.menu>div button{display:block;width:100%;padding:8px 10px;border:0;border-radius:6px;background:none;text-align:left;cursor:pointer}
+.menu>div button:hover{background:var(--accent-soft)}
+.menu>div button.red{color:var(--bad)}
+.menu>div button.red:hover{background:var(--bad-soft)}
+dialog{width:min(460px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:var(--pop)}
+dialog::backdrop{background:rgb(8 10 16/.55);backdrop-filter:blur(2px)}
+dialog h2{font-size:16px;font-weight:650;padding:18px 22px;border-bottom:1px solid var(--line)}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:20px 22px}
+.fields>*{grid-column:1/-1}
+.fields>.half{grid-column:span 1}
+.fields h3{margin-top:6px;padding-bottom:6px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
+textarea{width:100%;height:220px;padding:10px 12px;border:1px solid var(--strong);border-radius:8px;background:var(--surface);color:inherit;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;resize:vertical}
+.item{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.item>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.item small{display:block;color:var(--muted);font-size:12px}
+dialog.wide{width:min(640px,calc(100vw - 32px))}
+label{display:grid;gap:5px;font-size:13px;font-weight:550}
+label input,label select{font-weight:400}
+.error{color:var(--bad);font-size:13px}
+.error:empty{display:none}
+.foot{display:flex;justify-content:flex-end;gap:8px;padding:14px 22px;border-top:1px solid var(--line);background:var(--sunken)}
+.key{display:block;padding:12px;border:1px dashed var(--strong);border-radius:8px;background:var(--sunken);overflow-wrap:anywhere;user-select:all;font-size:13px}
+#toast{position:fixed;right:20px;bottom:20px;z-index:20;max-width:min(360px,calc(100vw - 40px));padding:11px 16px;border-radius:10px;background:var(--text);color:var(--bg);font-weight:500;box-shadow:var(--pop)}
 #toast:empty{display:none}
-@media(max-width:560px){.head button,.dev button,.dev .btn{flex:1}.head .grow,.dev .grow{flex-basis:100%}.filters select{flex-basis:100%}}
+@media(max-width:860px){.filters{grid-template-columns:1fr 1fr 1fr}.filters input{grid-column:1/-1}.row{grid-template-columns:1fr auto}.row.head{display:none}.row>.tags{grid-column:1/-1}.row>.actions{grid-column:1/-1;justify-content:flex-start;width:auto}}
+@media(max-width:560px){.stats{grid-template-columns:1fr 1fr}.filters{grid-template-columns:1fr}.branch>.bar>.grow{flex-basis:100%}}
 </style>
 <body>
-<div class="wrap">
-  <header><div><h1>MiddlewareHandler</h1><div class="muted">Live device dashboard</div></div>
-    <div class="head"><button class="primary" id="addgym" type="button">Add gym</button><a class="btn" href="/_pb/logout">Sign out</a></div></header>
+<header class="top"><div>
+  <span class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 11 16.5 7M7.5 13l9 4"/></svg></span>MiddlewareHandler</span>
+  <a class="btn ghost" href="/_pb/logout">Sign out</a>
+</div></header>
+<main>
+  <div class="title"><div><h1>Devices</h1><p class="muted">Gyms, branches and the devices you can reach.</p></div>
+    <div class="bar"><button class="btn" id="files" type="button">Setup files</button><button class="btn" id="import" type="button">Import records</button>
+      <button class="btn primary" id="addgym" type="button">Add gym</button></div></div>
   <div class="stats" id="stats"></div>
   <div class="filters">
-    <input id="search" placeholder="Search gym, branch, device, location, department" aria-label="Search">
-    <select id="fstatus" aria-label="Filter by status"><option value="">All branches</option><option value="on">Online</option><option value="off">Offline</option></select>
+    <input id="search" type="search" placeholder="Search gym, branch, device, serial no., location" aria-label="Search">
+    <select id="fstatus" aria-label="Filter by status"><option value="">All statuses</option><option value="on">Online</option><option value="off">Offline</option></select>
     <select id="fmethod" aria-label="Filter by method"><option value="">All methods</option><option value="checkin">Check-in</option><option value="checkout">Check-out</option><option value="both">Check-in / Check-out</option></select>
     <select id="ftype" aria-label="Filter by device type"><option value="">All device types</option><option value="member">Member</option><option value="staff">Staff</option></select>
   </div>
-  <div id="gyms" class="wrap"></div>
-</div>
+  <div id="gyms"></div>
+</main>
 <dialog id="box"></dialog>
 <div id="toast" role="status"></div>
 <datalist id="locations"></datalist><datalist id="departments"></datalist>
@@ -78,25 +131,43 @@ async function api(action, body) {
   return d;
 }
 async function run(fn) { try { await fn(); } catch (x) { toast(x.message); } await refresh(); }
-const button = (text, fn, cls = '') => el('button', { type: 'button', textContent: text, className: cls, onclick: () => run(fn) });
+const button = (text, fn, cls = '') => el('button', { type: 'button', textContent: text, className: `btn ${cls}`, onclick: () => run(fn) });
+const svg = path => { const s = el('span'); s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`; return s.firstChild; };
+const code = text => el('code', { textContent: text });
+
+// Less used and destructive actions live in a menu.
+function menu(label, items) {
+  const d = el('details', { className: 'menu' });
+  d.append(el('summary', { className: 'btn ghost', ariaLabel: label, title: label }, svg('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>')),
+    el('div', {}, ...items.map(([text, fn, cls = '']) => el('button', { type: 'button', textContent: text, className: cls, onclick: () => { d.open = false; fn(); } }))));
+  return d;
+}
+document.addEventListener('click', e => document.querySelectorAll('.menu[open]').forEach(m => { if (!m.contains(e.target)) m.open = false; }));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.menu[open]').forEach(m => m.open = false); });
 
 // One dialog is used for every form, so live updates never disturb what you are typing.
-function dialog(title, fields, label, submit) {
-  const box = $('box'), error = el('div', { className: 'danger' });
-  const f = el('form', {}, el('h3', { textContent: title }), ...fields, error,
-    el('div', { className: 'actions' },
-      el('button', { type: 'button', textContent: 'Cancel', onclick: () => box.close() }),
-      el('button', { className: 'primary', textContent: label })));
+function dialog(title, fields, label, submit, style = 'primary') {
+  const box = $('box'), error = el('div', { className: 'error', role: 'alert' });
+  const f = el('form', {}, el('h2', { textContent: title }), el('div', { className: 'fields' }, ...fields, error),
+    el('div', { className: 'foot' },
+      el('button', { type: 'button', className: 'btn', textContent: 'Cancel', onclick: () => box.close() }),
+      el('button', { className: `btn ${style}`, textContent: label })));
   f.onsubmit = async e => {
     e.preventDefault();
     try { const next = await submit(Object.fromEntries(new FormData(f))); if (next !== false) box.close(); }
     catch (x) { error.textContent = x.message; }
     await refresh();
   };
-  box.replaceChildren(f);
-  if (!box.open) box.showModal();
+  show(f);
 }
-const field = (label, control) => el('label', {}, label, control);
+function show(...content) {
+  const box = $('box');
+  box.replaceChildren(...content);
+  if (!box.open) box.showModal();
+  box.scrollTop = 0;
+}
+const ask = (title, text, label, submit) => dialog(title, [el('p', { className: 'muted', textContent: text })], label, submit, 'danger');
+const field = (label, control, className = '') => el('label', { className }, label, control);
 const input = (name, value = '', props = {}) => el('input', { name, value, ...props });
 function select(name, options, value) {
   const s = el('select', { name }, ...Object.entries(options).map(([v, t]) => el('option', { value: v, textContent: t })));
@@ -104,26 +175,100 @@ function select(name, options, value) {
   return s;
 }
 function showKey(key) {
-  $('box').replaceChildren(el('h3', { textContent: 'Branch key' }),
-    el('p', { className: 'muted', textContent: "Copy it now and enter it on that branch's laptop. It is shown only once." }),
-    el('code', { textContent: key }),
-    el('div', { className: 'actions' }, el('button', { textContent: 'Copy', type: 'button', onclick: () => navigator.clipboard.writeText(key).then(() => toast('Copied.')) }),
-      el('button', { textContent: 'Done', type: 'button', className: 'primary', onclick: () => $('box').close() })));
+  $('box').replaceChildren(el('h2', { textContent: 'Branch key' }),
+    el('div', { className: 'fields' },
+      el('p', { className: 'muted', textContent: "Copy it now and enter it on that branch's laptop. It is shown only once." }),
+      el('code', { className: 'key', textContent: key })),
+    el('div', { className: 'foot' },
+      el('button', { textContent: 'Copy key', type: 'button', className: 'btn', onclick: () => navigator.clipboard.writeText(key).then(() => toast('Copied.')) }),
+      el('button', { textContent: 'Done', type: 'button', className: 'btn primary', onclick: () => $('box').close() })));
   if (!$('box').open) $('box').showModal();
 }
 function nameForm(title, value, label, submit) {
   dialog(title, [field('Name', input('name', value, { required: true, maxLength: 60 }))], label, submit);
 }
+const SECRETS = ['serverPass', 'adminPass', 'userPass', 'devicePass', 'apiKey', 'accountPass'];
+const RECORD = [['Device', [['serial', 'Serial number'], ['model', 'Model'], ['machineNo', 'Machine number'], ['installer', 'Installer'], ['installDate', 'Installation date']]],
+  ['Logins', [['serverPass', 'Server password'], ['adminId', 'Admin ID'], ['adminPass', 'Admin password / backup code'], ['userId', 'User ID'], ['userPass', 'User password / backup code'],
+    ['deviceId', 'Device ID'], ['devicePass', 'Device password']]],
+  ['Account', [['apiKey', 'API key'], ['accountEmail', 'Account email'], ['accountPass', 'Account password']]]];
+
+function recordFields(d) {
+  return RECORD.flatMap(([title, list]) => [el('h3', { textContent: title }),
+    ...list.map(([name, label]) => field(label, input(name, d?.[name] || '', { maxLength: 2000, autocomplete: 'off' }), name === 'apiKey' ? '' : 'half'))]);
+}
+
+// Passwords are fetched only when one device is opened.
+async function viewRecord(ids, d) {
+  const r = await api('record', { ...ids, device: d.id });
+  const rows = [['ip', 'IP address'], ['location', 'Location'], ['department', 'Department']];
+  const item = ([name, label]) => {
+    const value = String(r[name]), secret = SECRETS.includes(name), text = el('span', { textContent: secret ? '••••••••' : value });
+    return el('div', { className: 'item' }, el('div', {}, el('small', { textContent: label }), text),
+      ...(secret ? [el('button', { type: 'button', className: 'btn ghost', textContent: 'Show', onclick: e => { const hidden = e.target.textContent === 'Show'; text.textContent = hidden ? value : '••••••••'; e.target.textContent = hidden ? 'Hide' : 'Show'; } })] : []),
+      el('button', { type: 'button', className: 'btn ghost', textContent: 'Copy', onclick: () => navigator.clipboard.writeText(value).then(() => toast('Copied.')) }));
+  };
+  const parts = [['Connection', rows], ...RECORD].flatMap(([title, list]) => {
+    const filled = list.filter(([name]) => r[name]);
+    return filled.length ? [el('div', {}, el('h3', { textContent: title }), ...filled.map(item))] : [];
+  });
+  show(el('h2', { textContent: `Record: ${d.id}` }), el('div', { className: 'fields' }, ...parts),
+    el('div', { className: 'foot' }, el('button', { type: 'button', className: 'btn primary', textContent: 'Close', onclick: () => $('box').close() })));
+}
+
+const size = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+async function filesDialog(scope, title) {
+  const list = el('div', {}), status = el('div', { className: 'error', role: 'status' });
+  const load = async () => {
+    const { files } = await api('files', { scope });
+    list.replaceChildren(...(files.length ? files.map(f => el('div', { className: 'item' },
+      el('div', {}, f.name, el('small', { textContent: `${size(f.size)} · ${f.date}` })),
+      el('a', { className: 'btn', href: `/_pb/files/${f.id}`, textContent: 'Download' }),
+      el('button', { type: 'button', className: 'btn ghost', textContent: 'Delete', onclick: async () => { if (confirm(`Delete ${f.name}?`)) { await api('file-delete', { id: f.id }); await load(); } } })))
+      : [el('p', { className: 'muted', textContent: 'No files yet.' })]));
+  };
+  const picker = el('input', { type: 'file', multiple: true, ariaLabel: 'Choose files to upload' });
+  picker.onchange = async () => {
+    picker.disabled = true;
+    try {
+      for (const file of picker.files) {
+        status.textContent = `Uploading ${file.name}…`;
+        const r = await fetch(`/_pb/files?scope=${encodeURIComponent(scope)}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'x-middlewarehandler': '1' }, body: file });
+        if (!r.ok) throw new Error(r.status === 413 ? 'This file is too large for the server.' : `Upload failed (${r.status}).`);
+        await load();
+      }
+      status.textContent = '';
+    } catch (x) { status.textContent = x.message; }
+    picker.disabled = false; picker.value = '';
+  };
+  await load();
+  show(el('h2', { textContent: title }), el('div', { className: 'fields' }, list, field('Upload files', picker), status),
+    el('div', { className: 'foot' }, el('button', { type: 'button', className: 'btn primary', textContent: 'Close', onclick: () => $('box').close() })));
+}
+
+function importForm() {
+  const area = el('textarea', { name: 'text', required: true, spellcheck: false, placeholder: 'S.no\tSerial no\tGym\tBranch\tlocation\tip\t…' });
+  dialog('Import records', [el('p', { className: 'muted', textContent: 'In your sheet, select the column titles and the rows, copy them, and paste here. CSV text also works. Importing again updates the same devices.' }), area],
+    'Import', async v => {
+      const r = await api('import', v);
+      if (!r.errors.length) return toast(`${r.saved} devices saved.`);
+      await refresh();
+      throw new Error(`${r.saved} saved. Not saved: ${r.errors.join(' | ')}`);
+    });
+}
+
 function deviceForm(ids, d) {
+  $('box').classList.add('wide');
   dialog(d ? `Edit ${d.id}` : 'Add device', [
     ...(d ? [] : [field('Name (optional)', input('name', '', { maxLength: 20, placeholder: 'device1, device2…' }))]),
-    field('IP address', input('ip', d ? d.ip : '', { required: true, placeholder: '192.168.18.67' })),
-    field('Port', input('port', d ? d.port : 80, { type: 'number', min: 1, max: 65535 })),
-    field('Location', input('location', d?.location || '', { maxLength: 60 })),
-    field('Department', input('department', d?.department || '', { maxLength: 60 })),
-    field('Method', select('method', METHODS, d?.method || 'both')),
-    field('Device type', select('type', TYPES, d?.type || 'member'))
-  ], d ? 'Save' : 'Add device', v => api('device', { ...ids, ...(d ? { name: d.id } : {}), ...v }));
+    field('IP address', input('ip', d ? d.ip : '', { required: true, placeholder: '192.168.18.67' }), 'half'),
+    field('Port', input('port', d ? d.port : 80, { type: 'number', min: 1, max: 65535 }), 'half'),
+    field('Location', input('location', d?.location || '', { maxLength: 60 }), 'half'),
+    field('Department', input('department', d?.department || '', { maxLength: 60 }), 'half'),
+    field('Method', select('method', METHODS, d?.method || 'both'), 'half'),
+    field('Device type', select('type', TYPES, d?.type || 'member'), 'half'),
+    ...recordFields(d)
+  ], d ? 'Save changes' : 'Add device', v => api('device', { ...ids, ...(d ? { name: d.id } : {}), ...v }));
   // Suggest values already used elsewhere.
   for (const [name, list] of [['location', 'locations'], ['department', 'departments']]) $('box').querySelector(`[name=${name}]`).setAttribute('list', list);
 }
@@ -131,63 +276,78 @@ function deviceForm(ids, d) {
 const describe = d => [d.location, d.department, METHODS[d.method || 'both'], TYPES[d.type || 'member']].filter(Boolean);
 function deviceRow(g, b, d) {
   const url = `/${g.id}/${b.id}/${d.id}`, ids = { gym: g.id, branch: b.id };
-  return el('div', { className: 'dev' },
-    el('div', { className: 'grow' }, el('strong', { textContent: d.id }),
-      el('div', { className: 'muted', textContent: `${d.ip}:${d.port} · ${data.domain}${url}` }),
-      el('div', { className: 'tags' }, ...describe(d).map(t => el('span', { className: 'pill', textContent: t })))),
-    el('a', { className: 'btn', href: url, target: '_blank', textContent: 'Open' }),
-    button('Copy link', async () => { await navigator.clipboard.writeText(`${location.protocol}//${location.host}${url}`); toast('Link copied.'); }),
-    button('Edit', async () => deviceForm(ids, d)),
-    button('Remove', async () => { if (confirm(`Remove ${d.id}?`)) await api('remove', { ...ids, device: d.id }); }, 'danger'));
+  return el('div', { className: 'row' },
+    el('div', {}, el('strong', { textContent: d.id }), el('div', { className: 'link', textContent: url }), ...(d.serial ? [el('div', { className: 'link', textContent: `Serial no. ${d.serial}` })] : []), ...(d.model || d.machineNo ? [el('div', { className: 'link', textContent: [d.model && `Model ${d.model}`, d.machineNo && `Machine ${d.machineNo}`].filter(Boolean).join(' · ') })] : [])),
+    el('div', {}, code(`${d.ip}:${d.port}`)),
+    el('div', { className: 'tags' }, ...describe(d).map(t => el('span', { className: 'badge', textContent: t }))),
+    el('div', { className: 'actions' },
+      el('a', { className: 'btn', href: url, target: '_blank', textContent: 'Open' }),
+      button('Copy link', async () => { await navigator.clipboard.writeText(`${location.protocol}//${location.host}${url}`); toast('Link copied.'); }, 'ghost'),
+      menu(`More actions for ${d.id}`, [
+        ['View record', () => run(() => viewRecord(ids, d))],
+        ['Edit device', () => run(async () => deviceForm(ids, { ...await api('record', { ...ids, device: d.id }), id: d.id }))],
+        ['Remove device', () => ask(`Remove ${d.id}?`, 'Its link stops working.', 'Remove', () => api('remove', { ...ids, device: d.id })), 'red']])));
 }
 function branchBlock(g, b, devices) {
   const ids = { gym: g.id, branch: b.id }, key = `${g.id}/${b.id}`;
-  const scanned = (found[key] || []).map(ip => el('div', { className: 'dev' }, el('div', { className: 'grow', textContent: `Found: ${ip}` }),
-    button('Add', async () => { await api('device', { ...ids, ip }); found[key] = found[key].filter(x => x !== ip); toast(`${ip} added. Press Edit to set its details.`); })));
-  return el('div', { className: 'branch' },
-    el('div', { className: 'head' },
-      el('div', { className: 'grow' }, el('h3', { textContent: b.name }),
-        el('div', { className: 'muted', textContent: b.subnet ? `Any number works: /${key}/67 → ${b.subnet}.67` : 'Waiting for this branch laptop to connect' })),
-      el('span', { className: 'pill' + (b.online ? ' on' : ''), textContent: b.online ? 'Online' : 'Offline' }),
+  const scanned = found[key] || [];
+  const hint = b.subnet
+    ? el('div', { className: 'hint' }, 'Quick link: ', code(`/${key}/67`), ' opens ', code(`${b.subnet}.67`))
+    : el('div', { className: 'hint', textContent: 'Waiting for the branch laptop to connect for the first time.' });
+  const scan = button('Scan network', async () => {
+    toast('Scanning the branch network…');
+    found[key] = (await api('scan', ids)).found;
+    toast(found[key].length ? `${found[key].length} found.` : 'No new devices found.');
+  });
+  scan.disabled = !b.online;
+  return el('div', { className: 'card branch' },
+    el('div', { className: 'bar' },
+      el('div', { className: 'grow' },
+        el('h3', {}, b.name, el('span', { className: `badge ${b.online ? 'on' : 'off'}`, textContent: b.online ? 'Online' : 'Offline' })), hint),
+      scan,
       button('Add device', async () => deviceForm(ids), 'primary'),
-      button('Scan', async () => {
-        toast('Scanning the branch network…');
-        found[key] = (await api('scan', ids)).found;
-        toast(found[key].length ? `${found[key].length} found.` : 'No new devices found.');
-      }),
-      button('Rename', async () => nameForm('Rename branch', b.name, 'Save', v => api('rename', { ...ids, ...v }))),
-      button('New key', async () => { if (confirm('The old key stops working. Continue?')) showKey((await api('key', ids)).key); }),
-      button('Delete', async () => { if (confirm(`Delete branch ${b.name}?`)) await api('remove', ids); }, 'danger')),
-    ...devices.map(d => deviceRow(g, b, d)), ...scanned);
+      menu(`More actions for ${b.name}`, [
+        ['Setup files', () => run(() => filesDialog(key, `Setup files: ${g.name} / ${b.name}`))],
+        ['Rename branch', () => nameForm('Rename branch', b.name, 'Save', v => api('rename', { ...ids, ...v }))],
+        ['New branch key', () => ask('Create a new key?', 'The old key stops working, and the branch laptop goes offline until you enter the new one.', 'Create new key',
+          async () => { showKey((await api('key', ids)).key); return false; })],
+        ['Delete branch', () => ask(`Delete ${b.name}?`, 'The branch and all its devices are removed.', 'Delete branch', () => api('remove', ids)), 'red']])),
+    ...(devices.length ? [el('div', { className: 'row head' }, ...['Device', 'Address', 'Details', ''].map(textContent => el('span', { textContent }))),
+      ...devices.map(d => deviceRow(g, b, d))] : [el('div', { className: 'note', textContent: 'No devices yet. Add one, or scan the network to find them.' })]),
+    ...(scanned.length ? [el('div', { className: 'found' }, el('strong', { textContent: 'Found on the network' }),
+      ...scanned.map(ip => button(`Add ${ip}`, async () => { await api('device', { ...ids, ip }); found[key] = found[key].filter(x => x !== ip); toast(`${ip} added. Edit it to set its details.`); })))] : []));
 }
 function render() {
   const q = $('search').value.trim().toLowerCase(), status = $('fstatus').value, method = $('fmethod').value, type = $('ftype').value;
   const branches = data.gyms.flatMap(g => g.branches), devices = branches.flatMap(b => b.devices);
-  $('stats').replaceChildren(...[['Gyms', data.gyms.length], ['Branches', branches.length], ['Online', branches.filter(b => b.online).length], ['Devices', devices.length]]
-    .map(([name, n]) => el('div', { className: 'stat' }, el('b', { textContent: n }), el('span', { className: 'muted', textContent: name }))));
+  $('stats').replaceChildren(...[['Gyms', data.gyms.length], ['Branches', branches.length], ['Branches online', branches.filter(b => b.online).length], ['Devices', devices.length]]
+    .map(([name, n]) => el('div', { className: 'card stat' }, el('span', { textContent: name }), el('b', { textContent: n }))));
   for (const [list, k] of [['locations', 'location'], ['departments', 'department']])
     $(list).replaceChildren(...[...new Set(devices.map(d => d[k]).filter(Boolean))].map(value => el('option', { value })));
   const filtering = q || status || method || type;
-  const cards = data.gyms.map(g => {
+  const sections = data.gyms.map(g => {
     const visible = g.branches.map(b => {
       if (status && b.online !== (status === 'on')) return null;
       const named = !q || `${g.name} ${b.name}`.toLowerCase().includes(q);
       const list = b.devices.filter(d => (!method || (d.method || 'both') === method) && (!type || (d.type || 'member') === type)
-        && (named || `${d.id} ${d.ip} ${describe(d).join(' ')}`.toLowerCase().includes(q)));
+        && (named || `${d.id} ${d.ip} ${d.serial || ''} ${d.model || ''} ${describe(d).join(' ')}`.toLowerCase().includes(q)));
       return list.length || (named && !method && !type) ? branchBlock(g, b, list) : null;
     }).filter(Boolean);
     if (filtering && !visible.length && !(q && !status && !method && !type && g.name.toLowerCase().includes(q))) return null;
     const open = filtering || !closed.has(g.id);
-    const toggle = el('button', { type: 'button', className: 'toggle', textContent: `${open ? '▾' : '▸'} ${g.name} (${g.branches.length})`, ariaExpanded: String(!!open),
-      onclick: () => { closed.has(g.id) ? closed.delete(g.id) : closed.add(g.id); render(); } });
-    return el('section', { className: 'card' },
-      el('div', { className: 'head' }, toggle,
+    const toggle = el('button', { type: 'button', className: 'toggle', ariaExpanded: String(!!open),
+      onclick: () => { closed.has(g.id) ? closed.delete(g.id) : closed.add(g.id); render(); } }, svg('<path d="m6 9 6 6 6-6"/>'), g.name);
+    const count = g.branches.length;
+    return el('section', { className: 'gym' },
+      el('div', { className: 'bar' }, toggle,
+        el('span', { className: 'badge', textContent: `${count} ${count === 1 ? 'branch' : 'branches'}` }), el('span', { className: 'grow' }),
         button('Add branch', async () => nameForm(`New branch in ${g.name}`, '', 'Add branch', async v => { showKey((await api('branch', { gym: g.id, ...v })).key); return false; })),
-        button('Rename', async () => nameForm('Rename gym', g.name, 'Save', v => api('rename', { gym: g.id, ...v }))),
-        button('Delete gym', async () => { if (confirm(`Delete ${g.name} and all its branches?`)) await api('remove', { gym: g.id }); }, 'danger')),
-      ...(open ? visible : []));
+        menu(`More actions for ${g.name}`, [
+          ['Rename gym', () => nameForm('Rename gym', g.name, 'Save', v => api('rename', { gym: g.id, ...v }))],
+          ['Delete gym', () => ask(`Delete ${g.name}?`, 'The gym, its branches and their devices are removed.', 'Delete gym', () => api('remove', { gym: g.id })), 'red']])),
+      ...(open ? (visible.length ? visible : [el('div', { className: 'card empty', textContent: 'No branches yet. Add a branch to get its key.' })]) : []));
   }).filter(Boolean);
-  $('gyms').replaceChildren(...(cards.length ? cards : [el('div', { className: 'card empty', textContent: data.gyms.length ? 'Nothing matches your filters.' : 'No gyms yet. Press Add gym to start.' })]));
+  $('gyms').replaceChildren(...(sections.length ? sections : [el('div', { className: 'card empty', textContent: data.gyms.length ? 'Nothing matches your filters.' : 'No gyms yet. Add your first gym to start.' })]));
 }
 async function refresh() {
   try {
@@ -195,9 +355,13 @@ async function refresh() {
     if (r.status === 401) return location.reload();
     data = await r.json();
   } catch { return toast('Cannot reach the server.'); }
+  if (document.querySelector('.menu[open]')) return;     // do not close a menu in use
   const key = JSON.stringify([data, found]);
   if (key !== shown) { shown = key; render(); }
 }
+$('files').onclick = () => run(() => filesDialog('', 'Setup files'));
+$('import').onclick = importForm;
+$('box').addEventListener('close', () => $('box').classList.remove('wide'));
 $('addgym').onclick = () => nameForm('New gym', '', 'Add gym', v => api('gym', v));
 for (const id of ['search', 'fstatus', 'fmethod', 'ftype']) $(id).oninput = render;
 refresh(); setInterval(refresh, 3000);

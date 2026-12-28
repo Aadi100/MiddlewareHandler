@@ -1,7 +1,7 @@
 """Live connections from branch laptops. Kept in memory: they end when the process ends."""
 import asyncio, json, secrets
 
-from ..models import branch as branches, gym as gyms
+from ..models import branch as branches, gym as gyms, record
 
 controls = {}           # (gym, branch) -> writer of that branch's laptop
 pending = {}            # id -> (branch id, future for its data connection)
@@ -28,7 +28,7 @@ async def push_config(bid):
     gym, branch = await gyms.get(bid[0]), await branches.get(*bid)
     if gym and branch and bid in controls:
         await send(controls[bid], {'type': 'config', 'title': f"{gym['name']} / {branch['name']}",
-                                   'devices': [{'name': n, **d} for n, d in branch['devices'].items()]})
+                                   'devices': [{'name': n, **record.only(d, record.AGENT)} for n, d in branch['devices'].items()]})
 
 
 async def ask(table, bid, message, timeout):

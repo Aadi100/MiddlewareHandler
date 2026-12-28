@@ -1,11 +1,11 @@
 """Dashboard page, its JSON API and the short /gym/branch/device links."""
-import asyncio, json
-from urllib.parse import parse_qs, urlsplit
+import asyncio, json, re
+from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import config
-from ..models import branch as branches, gym as gyms
+from ..models import branch as branches, files, gym as gyms
 from ..models.validators import slug
-from ..services import hub
+from ..services import hub, importer
 from ..services.http import public_url, reply
 from ..views import render
 
@@ -37,8 +37,10 @@ async def rename(body, g, b):
 
 
 async def remove_gym(g):
-    for bid in await branches.ids_for_gym(g):
+    ids = await branches.ids_for_gym(g)
+    for bid in ids:
         hub.disconnect(bid)
+    await files.delete_scopes([f'{g}/{b}' for _, b in ids])
     await gyms.delete(g)
     return {}
 
@@ -72,10 +74,35 @@ async def remove(body, bid):
     else:
         hub.disconnect(bid)
         await branches.delete(*bid)
+        await files.delete_scopes(['/'.join(bid)])
     return {}
 
 
+async def file_scope(value):
+    """'' for shared files, or an existing 'gym/branch'."""
+    scope = str(value or '')
+    if scope:
+        g, _, b = scope.partition('/')
+        if not await branches.get(g, b):
+            raise ValueError('Unknown branch.')
+    return scope
+
+
+async def import_rows(body):
+    result = await importer.run(str(body.get('text', '')))
+    for bid in result.pop('branches'):
+        await hub.push_config(tuple(bid.split('/')))
+    return result
+
+
 async def dispatch(action, body):
+    if action == 'files':
+        return {'files': await files.listing(await file_scope(body.get('scope')))}
+    if action == 'file-delete':
+        await files.delete(body.get('id'))
+        return {}
+    if action == 'import':
+        return await import_rows(body)
     if action == 'gym':
         return await add_gym(body)
     g, b = str(body.get('gym', '')), str(body.get('branch', ''))
@@ -91,6 +118,8 @@ async def dispatch(action, body):
     if not branch:
         raise ValueError('Unknown branch.')
     bid = (g, b)
+    if action == 'record':
+        return branches.full_record(branch, str(body.get('device', '')))
     if action == 'scan':
         return await scan(branch, bid)
     if action == 'key':
@@ -103,18 +132,76 @@ async def dispatch(action, body):
 
 
 # ---- requests ----
+def trusted(req, method):
+    """The custom header and origin check stop device pages or other sites from changing anything."""
+    origin = req.get('origin')
+    return method == 'POST' and req.get('x-middlewarehandler') == '1' \
+        and (not origin or urlsplit(origin).netloc.lower() == req.get('host').lower())
+
+
+async def answer_json(writer, status, data):
+    await reply(writer, status, render.as_json(data), kind='application/json')
+
+
+async def upload(req, parts, reader, writer):
+    size = int(req.get('content-length', '-1'))
+    if not 0 < size <= config.MAX_UPLOAD:
+        return await answer_json(writer, '413 Payload Too Large', {'error': f'Files can be up to {config.MAX_UPLOAD >> 20} MB.'})
+    q = parse_qs(parts.query)
+    try:
+        scope = await file_scope(q.get('scope', [''])[0])
+    except ValueError as e:
+        return await answer_json(writer, '400 Bad Request', {'error': str(e)})
+    name = re.sub(r'[\x00-\x1f/\\]', '', q.get('name', [''])[0])[-150:] or 'file'
+    stream = files.new_upload(scope, name)
+    try:
+        while size:
+            data = await asyncio.wait_for(reader.read(min(size, 262144)), 60)
+            if not data:
+                raise ConnectionError('upload stopped')
+            await stream.write(data)
+            size -= len(data)
+        await stream.close()
+    except BaseException:
+        await stream.abort()        # no half files
+        raise
+    await answer_json(writer, '200 OK', {})
+
+
+async def download(ident, writer):
+    try:
+        found = await files.open_download(ident)
+    except ValueError:
+        found = None
+    if not found:
+        return await reply(writer, '404 Not Found', render.not_found())
+    name, size, stream = found
+    writer.write((f'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\n'
+                  f"Content-Disposition: attachment; filename*=UTF-8''{quote(name)}\r\n"
+                  'X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n').encode('latin-1'))
+    while data := await stream.read(262144):
+        writer.write(data)
+        await writer.drain()
+
+
+async def file_request(req, method, parts, reader, writer):
+    if parts.path == '/_pb/files':
+        if not trusted(req, method):
+            return await answer_json(writer, '403 Forbidden', {'error': 'Forbidden'})
+        return await upload(req, parts, reader, writer)
+    await download(parts.path.rsplit('/', 1)[1], writer)
+
+
 async def api(req, method, path, reader, writer):
     async def answer(status, data):
-        await reply(writer, status, render.as_json(data))
+        await answer_json(writer, status, data)
 
     if path == '/_pb/api/state' and method == 'GET':
         return await answer('200 OK', await state())
-    origin = req.get('origin')
-    # The custom header and origin check stop device pages or other sites from changing anything.
-    if method != 'POST' or req.get('x-middlewarehandler') != '1' or (origin and urlsplit(origin).netloc.lower() != req.get('host').lower()):
+    if not trusted(req, method):
         return await answer('403 Forbidden', {'error': 'Forbidden'})
     size = int(req.get('content-length', '0'))
-    if not 0 <= size <= 5000:
+    if not 0 <= size <= 500_000:
         return await answer('413 Payload Too Large', {'error': 'Too large'})
     try:
         body = json.loads(await reader.readexactly(size) or b'{}')

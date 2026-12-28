@@ -30,6 +30,8 @@ async def route(req, reader, writer):
     if host == base:
         if parts.path.startswith('/_pb/api/'):
             return await admin_controller.api(req, method, parts.path, reader, writer)
+        if parts.path == '/_pb/files' or parts.path.startswith('/_pb/files/'):
+            return await admin_controller.file_request(req, method, parts, reader, writer)
         return await admin_controller.page(parts, writer)
 
     found = await proxy_controller.resolve(host[:-len(base) - 1]) if host.endswith('.' + base) else None
