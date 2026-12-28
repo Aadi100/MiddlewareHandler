@@ -15,9 +15,11 @@ def _oid(value):
         raise ValueError('Unknown file.')
 
 
-async def listing(scope):
-    cursor = db['files.files'].find({'metadata.scope': scope}).sort('uploadDate', -1)
-    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'],
+async def listing(scope=None):
+    """One scope, or every file when scope is None."""
+    query = {} if scope is None else {'metadata.scope': scope}
+    cursor = db['files.files'].find(query).sort('uploadDate', -1)
+    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'], 'scope': f['metadata']['scope'],
              'date': f['uploadDate'].strftime('%d/%m/%Y')} async for f in cursor]
 
 

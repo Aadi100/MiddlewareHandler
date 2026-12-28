@@ -30,7 +30,7 @@ async def route(req, reader, writer):
     if host == base:
         if parts.path.startswith('/_pb/api/'):
             return await admin_controller.api(req, method, parts.path, reader, writer)
-        if parts.path == '/_pb/files' or parts.path.startswith('/_pb/files/'):
+        if parts.path in ('/_pb/files', '/_pb/import/read') or parts.path.startswith('/_pb/files/'):
             return await admin_controller.file_request(req, method, parts, reader, writer)
         return await admin_controller.page(parts, writer)
 

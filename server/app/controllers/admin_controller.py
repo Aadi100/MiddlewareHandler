@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from .. import config
 from ..models import branch as branches, files, gym as gyms
 from ..models.validators import slug
-from ..services import hub, importer
+from ..services import hub, importer, sheets
 from ..services.http import public_url, reply
 from ..views import render
 
@@ -89,7 +89,7 @@ async def file_scope(value):
 
 
 async def import_rows(body):
-    result = await importer.run(str(body.get('text', '')))
+    result = await importer.run(body.get('rows'))
     for bid in result.pop('branches'):
         await hub.push_config(tuple(bid.split('/')))
     return result
@@ -97,7 +97,8 @@ async def import_rows(body):
 
 async def dispatch(action, body):
     if action == 'files':
-        return {'files': await files.listing(await file_scope(body.get('scope')))}
+        scope = body.get('scope')
+        return {'files': await files.listing(None if scope is None else await file_scope(scope))}
     if action == 'file-delete':
         await files.delete(body.get('id'))
         return {}
@@ -184,7 +185,25 @@ async def download(ident, writer):
         await writer.drain()
 
 
+async def read_sheet(req, parts, reader, writer):
+    """Shows what a file contains. Nothing is saved until the import action."""
+    size = int(req.get('content-length', '-1'))
+    if not 0 < size <= 15 * 1024 * 1024:
+        return await answer_json(writer, '413 Payload Too Large', {'error': 'Import files can be up to 15 MB.'})
+    data = await asyncio.wait_for(reader.readexactly(size), 120)
+    name = parse_qs(parts.query).get('name', [''])[0]
+    try:        # in a thread, so reading a big file does not stall the tunnels
+        result = await asyncio.to_thread(sheets.read, name, data)
+    except ValueError as e:
+        return await answer_json(writer, '400 Bad Request', {'error': str(e)})
+    await answer_json(writer, '200 OK', result)
+
+
 async def file_request(req, method, parts, reader, writer):
+    if parts.path == '/_pb/import/read':
+        if not trusted(req, method):
+            return await answer_json(writer, '403 Forbidden', {'error': 'Forbidden'})
+        return await read_sheet(req, parts, reader, writer)
     if parts.path == '/_pb/files':
         if not trusted(req, method):
             return await answer_json(writer, '403 Forbidden', {'error': 'Forbidden'})
@@ -201,7 +220,7 @@ async def api(req, method, path, reader, writer):
     if not trusted(req, method):
         return await answer('403 Forbidden', {'error': 'Forbidden'})
     size = int(req.get('content-length', '0'))
-    if not 0 <= size <= 500_000:
+    if not 0 <= size <= 3_000_000:
         return await answer('413 Payload Too Large', {'error': 'Too large'})
     try:
         body = json.loads(await reader.readexactly(size) or b'{}')

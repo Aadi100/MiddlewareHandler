@@ -7,7 +7,7 @@ SECRET = ('serverPass', 'adminPass', 'userPass', 'devicePass', 'apiKey', 'accoun
 # What the laptop agent needs. Nothing else leaves the server.
 AGENT = ('ip', 'port', 'location', 'department', 'method', 'type', 'serial')
 # What the device list shows.
-LIST = AGENT + ('model', 'machineNo')
+LIST = AGENT + ('model', 'machineNo', 'installer', 'installDate')
 
 LIMIT = 2000
 
