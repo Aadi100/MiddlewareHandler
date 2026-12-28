@@ -1,5 +1,5 @@
 """Setup files, stored in MongoDB (GridFS). Scope '' is shared, 'gym/branch' belongs to one branch."""
-import datetime, zlib
+import datetime, re, zlib
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -28,8 +28,22 @@ async def listing(scope=None):
 async def versions():
     """Middleware releases, newest release date first."""
     cursor = db['files.files'].find({'metadata.kind': 'version'}).sort([('metadata.date', -1), ('uploadDate', -1)])
-    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'], **{k: f['metadata'][k] for k in ('version', 'date', 'notes')}}
-            async for f in cursor]
+    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'], 'missing': bool(f['metadata'].get('missing')),
+             **{k: f['metadata'][k] for k in ('version', 'date', 'notes')}} async for f in cursor]
+
+
+async def find_version(number):
+    """The saved release with this number, written '2.1', 'v2.1' or '2.1.0'."""
+    pattern = rf'^[vV]?\s*{re.escape(number)}(\.0)*$'
+    f = await db['files.files'].find_one({'metadata.kind': 'version', 'metadata.version': {'$regex': pattern}})
+    return {'id': str(f['_id']), 'missing': bool(f['metadata'].get('missing')), **{k: f['metadata'][k] for k in ('version', 'date')}} if f else None
+
+
+async def describe_version(ident, notes, date):
+    """Takes over what the changelog says. An empty value leaves what was there."""
+    change = {f'metadata.{k}': v for k, v in (('notes', notes[:4000]), ('date', date)) if v}
+    if change:
+        await db['files.files'].update_one({'_id': _oid(ident)}, {'$set': change})
 
 
 async def check_version(version, date, notes):

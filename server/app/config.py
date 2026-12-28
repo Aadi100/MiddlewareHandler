@@ -25,4 +25,5 @@ LEGACY_REGISTRY = STATE_DIR / 'registry.json'
 RECORD_KEY = STATE_DIR / 'record.key'       # decrypts the saved passwords
 # Optional program that reads stored SQL backups for the database viewer.
 DB_TOOL = Path(cfg.get('dbTool') or ROOT / 'tools' / ('bcdb.exe' if os.name == 'nt' else 'bcdb'))
+RESEND_URL = cfg.get('resendUrl', 'https://api.resend.com/emails')
 MAX_UPLOAD = cfg.get('maxUploadMB', 500) * 1024 * 1024

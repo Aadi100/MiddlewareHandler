@@ -1,0 +1,135 @@
+"""Sends email through Resend for the desktop apps.
+
+The Resend key is saved here, encrypted, and never leaves the server: an app asks the server to send,
+signing in with its own app key."""
+import asyncio, datetime, json, re, urllib.error, urllib.request
+
+from .. import config
+from ..database import db
+from . import vault
+
+MAX_RECIPIENTS = 50             # Resend's own limit for one message
+MAX_BODY = 10 * 1024 * 1024     # the whole request, attachments included
+DAILY = 200                     # emails per branch per day unless changed, so a stolen app key cannot flood
+KEEP = datetime.timedelta(days=30)
+_ADDRESS = re.compile(r'^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$')
+
+
+class Refused(ValueError):
+    def __init__(self, message, status='400 Bad Request'):
+        super().__init__(message)
+        self.status = status
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _address(value):
+    """'a@b.com' or 'Name <a@b.com>'."""
+    text = str(value or '').strip()
+    inner = re.fullmatch(r'[^<>\r\n]*<([^<>]+)>', text)
+    if len(text) > 200 or not _ADDRESS.match(inner.group(1) if inner else text):
+        raise Refused(f'Not an email address: {text[:80] or "(empty)"}')
+    return text
+
+
+def _addresses(value):
+    values = value if isinstance(value, list) else [value] if value else []
+    return [_address(v) for v in values]
+
+
+# ---- settings ----
+async def settings():
+    """What the dashboard shows. The key itself is never given out."""
+    doc = await db.settings.find_one({'_id': 'email'}) or {}
+    return {'from': doc.get('from', ''), 'dailyLimit': doc.get('dailyLimit', DAILY), 'hasKey': bool(doc.get('key')), 'keyEnd': doc.get('keyEnd', '')}
+
+
+async def save(key, sender, limit):
+    change = {'from': _address(sender), 'dailyLimit': max(1, min(int(limit or DAILY), 10000))}
+    key = str(key or '').strip()
+    if key:                         # an empty box keeps the saved key
+        if not re.fullmatch(r'[A-Za-z0-9_\-]{10,200}', key):
+            raise ValueError('That does not look like a Resend API key.')
+        change.update(key=vault.lock(key), keyEnd=key[-4:])
+    elif not (await settings())['hasKey']:
+        raise ValueError('Enter the Resend API key.')
+    await db.settings.update_one({'_id': 'email'}, {'$set': change}, upsert=True)
+
+
+async def forget():
+    await db.settings.delete_one({'_id': 'email'})
+
+
+async def history():
+    cursor = db.emails.find().sort('time', -1).limit(100)
+    return [{'scope': e['scope'], 'to': e['to'], 'subject': e['subject'], 'ok': e['ok'], 'error': e.get('error', ''),
+             'time': e['time'].replace(tzinfo=datetime.timezone.utc).isoformat()} async for e in cursor]
+
+
+# ---- sending ----
+def _message(body):
+    """Only the fields an app may set. The sender comes from the dashboard."""
+    to, cc, bcc = _addresses(body.get('to')), _addresses(body.get('cc')), _addresses(body.get('bcc'))
+    if not to:
+        raise Refused('"to" is required.')
+    if len(to) + len(cc) + len(bcc) > MAX_RECIPIENTS:
+        raise Refused(f'At most {MAX_RECIPIENTS} recipients in one email.')
+    subject = ' '.join(str(body.get('subject') or '').split())[:200]
+    if not subject:
+        raise Refused('"subject" is required.')
+    message = {'to': to, 'subject': subject, **({'cc': cc} if cc else {}), **({'bcc': bcc} if bcc else {})}
+    for name in ('html', 'text'):
+        if body.get(name):
+            message[name] = str(body[name])
+    if 'html' not in message and 'text' not in message:
+        raise Refused('Give "html" or "text".')
+    if body.get('replyTo'):
+        message['reply_to'] = _addresses(body['replyTo'])
+    attached = body.get('attachments') or []
+    if attached:
+        if not isinstance(attached, list) or len(attached) > 10 or not all(isinstance(a, dict) and a.get('filename') and a.get('content') for a in attached):
+            raise Refused('"attachments" is a list of up to 10 {"filename", "content"} with the content in base64.')
+        message['attachments'] = [{'filename': str(a['filename'])[:150], 'content': str(a['content'])} for a in attached]
+    return message
+
+
+def _post(key, message):
+    request = urllib.request.Request(config.RESEND_URL, json.dumps(message).encode(), {
+        'Authorization': f'Bearer {key}', 'Content-Type': 'application/json', 'User-Agent': 'MiddlewareHandler'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as r:
+            return json.loads(r.read(65536) or b'{}').get('id', '')
+    except urllib.error.HTTPError as e:
+        try:
+            reason = str(json.loads(e.read(65536)).get('message', ''))
+        except (ValueError, AttributeError):
+            reason = ''
+        raise Refused(f'Resend refused it ({e.code}). {reason[:300]}'.strip(), '502 Bad Gateway')
+    except (OSError, ValueError):
+        raise Refused('Could not reach Resend. Try again later.', '502 Bad Gateway')
+
+
+async def send(scope, body):
+    """scope is the branch 'gym/branch', or 'dashboard' for a test. Returns Resend's id."""
+    if not isinstance(body, dict):
+        raise Refused('Send a JSON object.')
+    doc = await db.settings.find_one({'_id': 'email'}) or {}
+    if not doc.get('key'):
+        raise Refused('Email is not set up on the server yet.', '503 Service Unavailable')
+    message = {'from': doc['from'], **_message(body)}
+    now = _now()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if await db.emails.count_documents({'scope': scope, 'time': {'$gte': today}}) >= doc.get('dailyLimit', DAILY):
+        raise Refused('The daily email limit of this branch is used up.', '429 Too Many Requests')
+    # Counted before sending, so many requests at once cannot slip past the limit.
+    entry = await db.emails.insert_one({'scope': scope, 'to': ', '.join(message['to'])[:500], 'subject': message['subject'], 'time': now, 'ok': False})
+    try:
+        ident = await asyncio.to_thread(_post, vault.unlock(doc['key']), message)
+    except Refused as e:
+        await db.emails.update_one({'_id': entry.inserted_id}, {'$set': {'error': str(e)}})
+        raise
+    await db.emails.update_one({'_id': entry.inserted_id}, {'$set': {'ok': True}})
+    await db.emails.delete_many({'time': {'$lt': now - KEEP}})
+    return ident

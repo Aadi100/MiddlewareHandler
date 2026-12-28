@@ -1,11 +1,11 @@
-"""Endpoints for the desktop middleware app: ping, SQL backups and log files.
+"""Endpoints for the desktop middleware app: ping, SQL backups, log files and email.
 Every request carries 'Authorization: Bearer <app key of the branch>'."""
 import asyncio, json, re
 from urllib.parse import parse_qs
 
 from .. import config
 from ..models import apps, branch as branches, files
-from ..services import vault
+from ..services import mailer, vault
 from ..services.http import reply
 from ..views import render
 
@@ -20,6 +20,17 @@ async def ping(bid, size, reader, writer):
     body = json.loads(await asyncio.wait_for(reader.readexactly(size), 30))
     await apps.ping(*bid, body.get('pc'), body.get('version'), body.get('event'), body.get('utcOffset'))
     await answer(writer, '200 OK', {'ok': True})
+
+
+async def email(bid, size, reader, writer):
+    if not 0 < size <= mailer.MAX_BODY:
+        return await answer(writer, '413 Payload Too Large', {'error': f'An email can be up to {mailer.MAX_BODY >> 20} MB.'})
+    body = json.loads(await asyncio.wait_for(reader.readexactly(size), 60))
+    try:
+        ident = await mailer.send('/'.join(bid), body)
+    except mailer.Refused as e:
+        return await answer(writer, e.status, {'error': str(e)})
+    await answer(writer, '200 OK', {'ok': True, 'id': ident})
 
 
 async def upload(bid, kind, query, size, reader, writer):
@@ -56,6 +67,8 @@ async def handle(req, method, parts, reader, writer):
             writer.write(b'HTTP/1.1 100 Continue\r\n\r\n')
         if parts.path == '/api/v1/ping':
             return await ping(bid, size, reader, writer)
+        if parts.path == '/api/v1/email':
+            return await email(bid, size, reader, writer)
         kind = {'/api/v1/backups': 'backup', '/api/v1/logs': 'log'}.get(parts.path)
         if not kind:
             return await answer(writer, '404 Not Found', {'error': 'Unknown endpoint.'})

@@ -51,5 +51,6 @@ All need `Authorization: Bearer <app key>`.
 | `POST /api/v1/ping` | `{"pc": "...", "version": "...", "event": "opened", "running" or "closed", "utcOffset": 300}` |
 | `POST /api/v1/backups?name=db.bak.gz&pc=PC1` | the file |
 | `POST /api/v1/logs?name=app.log.gz&pc=PC1` | the file |
+| `POST /api/v1/email` | `{"to": "...", "subject": "...", "html": "..."}` |
 
 The server keeps the newest 14 backups per PC and deletes logs after 7 days.

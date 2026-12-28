@@ -6,7 +6,7 @@ from pymongo.errors import PyMongoError
 from . import config, database
 from .models import files
 from .router import handle
-from .services import auth, dbreader, vault
+from .services import auth, dbreader, updates, vault
 
 
 async def cleanup():
@@ -15,6 +15,7 @@ async def cleanup():
     while True:
         dbreader.clean()
         try:
+            await updates.daily()       # looks for new middleware versions once every 24 hours
             if count := await files.delete_old_logs():
                 print(f'removed {count} logs older than {files.KEEP_LOG_DAYS} days', flush=True)
         except PyMongoError as e:

@@ -142,6 +142,26 @@ namespace MiddlewareHandler
             return await SendPendingAsync().ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Sends an email through the server. Returns false and sets LastError if it could not be sent.
+        /// It is not retried, so you never send one twice without knowing.
+        /// </summary>
+        public async Task<bool> SendEmailAsync(string to, string subject, string html)
+        {
+            try
+            {
+                string json = "{\"to\":" + Quote(to) + ",\"subject\":" + Quote(subject) + ",\"html\":" + Quote(html) + "}";
+                using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
+                using (var response = await http.PostAsync("api/v1/email", content).ConfigureAwait(false))
+                {
+                    if (response.IsSuccessStatusCode) return true;
+                    LastError = "Email refused: " + await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    return false;
+                }
+            }
+            catch (Exception e) { LastError = e.Message; return false; }
+        }
+
         /// <summary>Sends everything waiting in the outbox. True when nothing is left.</summary>
         public async Task<bool> SendPendingAsync()
         {
@@ -196,7 +216,7 @@ namespace MiddlewareHandler
             foreach (char c in text ?? "")
             {
                 if (c == '"' || c == '\\') result.Append('\\').Append(c);
-                else if (c < ' ') result.Append(' ');
+                else if (c < ' ') result.Append("\\u").Append(((int)c).ToString("x4"));
                 else result.Append(c);
             }
             return result.Append('"').ToString();

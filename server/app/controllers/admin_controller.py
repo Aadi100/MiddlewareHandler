@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from .. import config
 from ..models import apps, branch as branches, files, gym as gyms
 from ..models.validators import slug
-from ..services import dbreader, hub, importer, records, sheets, vault
+from ..services import dbreader, hub, importer, mailer, records, sheets, updates, vault
 from ..services.http import public_url, reply
 from ..views import render
 
@@ -128,6 +128,27 @@ async def dispatch(action, body):
         return {'files': await files.app_files(None if scope is None else await file_scope(scope), kind)}
     if action == 'log-text':
         return await log_text(str(body.get('id', '')))
+    if action == 'email-info':
+        return {**await mailer.settings(), 'sent': await mailer.history()}
+    if action == 'email-save':
+        await mailer.save(body.get('key'), body.get('from'), body.get('dailyLimit'))
+        return {}
+    if action == 'email-forget':
+        await mailer.forget()
+        return {}
+    if action == 'email-test':
+        await mailer.send('dashboard', {'to': body.get('to'), 'subject': 'MiddlewareHandler test email', 'text': 'Email is set up and working.'})
+        return {}
+    if action == 'update-info':
+        return await updates.settings()
+    if action == 'update-save':
+        await updates.save(body.get('changelogUrl'), body.get('downloadUrl'))
+        return {}
+    if action == 'update-check':
+        updates.start(body.get('version'))
+        return {}
+    if action == 'db-ready':
+        return {'ready': config.DB_TOOL.is_file()}
     if action == 'db-tables':
         return await dbreader.tables(str(body.get('id', '')))
     if action == 'db-rows':
