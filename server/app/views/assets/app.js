@@ -7,6 +7,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>', wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.500 12.500a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><path d="M12 19.500h.01"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>',
   out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 const icon = name => { const s = el('span'); s.innerHTML = `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`; return s.firstChild; };
@@ -34,6 +35,7 @@ async function send(url, body) {
   return d;
 }
 const api = (action, body = {}) => send('/_pb/api/' + action, JSON.stringify(body));
+async function run0(fn) { try { await fn(); } catch (x) { toast(x.message); } }
 async function run(fn) { try { await fn(); } catch (x) { toast(x.message); } await refresh(); }
 const copy = (text, message = 'Copied.') => navigator.clipboard.writeText(text).then(() => toast(message));
 function button(text, fn, cls = '', glyph) {
@@ -94,7 +96,11 @@ function dialog(title, fields, label, submit, { style = 'primary', cls = '', sub
 }
 const ask = (title, text, label, submit) => dialog(title, [el('p', { className: 'muted', textContent: text })], label, submit, { style: 'danger' });
 const field = (label, control, className = '') => el('label', { className }, label, control);
-const input = (name, value = '', props = {}) => el('input', { name, value, ...props });
+function input(name, value = '', { list, ...props } = {}) {
+  const i = el('input', { name, value, ...props });
+  if (list) i.setAttribute('list', list);     // 'list' can only be set as an attribute
+  return i;
+}
 function select(name, options, value, props = {}) {
   const s = el('select', { name, ...props }, ...Object.entries(options).map(([v, t]) => el('option', { value: v, textContent: t })));
   s.value = value;
@@ -106,32 +112,36 @@ function showKey(key, where) {
     el('p', { className: 'muted', textContent: "Copy it now and enter it on that branch's laptop. It is shown only once." }), el('code', { className: 'key', textContent: key })),
     el('div', { className: 'd-foot' }, el('button', { type: 'button', className: 'btn', textContent: 'Copy key', onclick: () => copy(key) }), el('button', { type: 'button', className: 'btn primary', textContent: 'Done', onclick: close })));
 }
-function deviceForm(x, record) {
-  if (!allBranches().length) return toast('Add a gym and a branch first.');
-  const d = record;
-  const where = x ? null : select('where', Object.fromEntries(allBranches().map(b => [b.key, b.label])), allBranches()[0].key);
-  dialog(d ? 'Edit device' : 'Add device', [
-    where ? field('Branch', where) : null,
-    d ? null : field('Name (optional)', input('name', '', { maxLength: 20, placeholder: 'device1, device2…' })),
-    field('IP address', input('ip', d?.ip || '', { required: true, placeholder: '192.168.18.67' }), 'half'),
-    field('Port', input('port', d?.port || 80, { type: 'number', min: 1, max: 65535 }), 'half'),
-    field('Location', input('location', d?.location || '', { maxLength: 60 }), 'half'),
-    field('Department', input('department', d?.department || '', { maxLength: 60 }), 'half'),
-    field('Method', select('method', METHODS, d?.method || 'both'), 'half'),
-    field('Device type', select('type', TYPES, d?.type || 'member'), 'half'),
-    ...RECORD.flatMap(([title, list]) => [el('h3', { textContent: title }),
-      ...list.map(([name, label]) => field(label, input(name, d?.[name] || '', { maxLength: 2000, autocomplete: 'off' }), name === 'apiKey' ? '' : 'half'))]),
-  ], d ? 'Save changes' : 'Add device', v => {
-    const [gym, branch] = x ? [x.g.id, x.b.id] : v.where.split('/');
-    delete v.where;
-    return api('device', { ...v, gym, branch, ...(d ? { name: x.d.id } : {}) });
-  }, { cls: 'wide', sub: x ? (d ? `${x.d.id} · ${x.label}` : x.label) : '' });
-  // Suggest values already used elsewhere.
-  for (const [name, list] of [['location', 'locations'], ['department', 'departments']]) $('box').querySelector(`[name=${name}]`).setAttribute('list', list);
+// The columns of the record sheet, in the order of the sheet.
+const SHEET = [['serial', 'Serial no'], ['gym', 'Gym'], ['branch', 'Branch'], ['location', 'Location'], ['ip', 'IP'], ['serverPass', 'Server Password'], ['model', 'Model'],
+  ['installer', 'Installer'], ['machineNo', 'Machine no'], ['installDate', 'Installation Date'], ['adminId', 'Admin Id'], ['adminPass', 'Admin Pass/Backupcode'], ['userId', 'User Id'],
+  ['userPass', 'User Pass/Backupcode'], ['deviceId', 'Device Id'], ['devicePass', 'Device Pass'], ['apiKey', 'Api Key'], ['accountEmail', 'Account Email'], ['accountPass', 'Account Pass']];
+// One form adds or edits a row. original = { gym, branch, device } when editing.
+function recordForm(values = {}, original) {
+  const names = (list, all) => el('datalist', { id: list }, ...[...new Set(all)].map(value => el('option', { value })));
+  const props = { gym: { required: true, list: 'gym-names', placeholder: 'Choose or type a new gym' }, branch: { list: 'branch-names', placeholder: 'Main' },
+    ip: { required: true, placeholder: '192.168.18.67' }, location: { placeholder: 'Gents-Check-in', list: 'locations' } };
+  const fields = SHEET.map(([name, label]) => field(label, input(name, values[name] || '', { maxLength: 2000, autocomplete: 'off', ...props[name] }), name === 'apiKey' ? '' : 'half'));
+  dialog(original ? 'Edit record' : 'Add record', [
+    names('gym-names', data.gyms.map(g => g.name)), names('branch-names', allBranches().map(x => x.b.name)), ...fields,
+    el('h3', { textContent: 'Device options' }),
+    field('Port', input('port', values.port || 80, { type: 'number', min: 1, max: 65535 }), 'half'),
+    field('Department', input('department', values.department || '', { maxLength: 60, list: 'departments' }), 'half'),
+    field('Method', select('method', { '': 'From location', ...METHODS }, values.method || ''), 'half'),
+    field('Device type', select('type', TYPES, values.type || 'member'), 'half'),
+  ], original ? 'Save changes' : 'Add record', async v => {
+    const r = await api('record-save', { ...v, original });
+    page.changed?.();
+    if (!r.key) return toast('Record saved.');
+    showKey(r.key, `New branch: ${v.gym} / ${v.branch || 'Main'}`);
+    return false;
+  }, { cls: 'wide', sub: original ? '' : 'One record is one device.' });
 }
+const deviceForm = x => recordForm(x ? { gym: x.g.name, branch: x.b.name } : {});
+const idOf = x => ({ ...idsOf(x), device: x.d.id });
 const fetchRecord = x => api('record', { ...idsOf(x), device: x.d.id });
-const editDevice = async x => deviceForm(x, await fetchRecord(x));
-const removeDevice = x => ask(`Remove ${x.d.id}?`, 'Its link stops working and its saved record is deleted.', 'Remove device', () => api('remove', { ...idsOf(x), device: x.d.id }));
+const editDevice = async x => recordForm({ ...await fetchRecord(x), gym: x.g.name, branch: x.b.name }, idOf(x));
+const removeDevice = x => ask(`Remove ${x.d.id}?`, 'Its link stops working and its record is deleted.', 'Delete record', async () => { await api('remove', idOf(x)); page.changed?.(); });
 
 // Passwords are fetched only when one device is opened.
 async function viewDevice(x) {
@@ -185,7 +195,7 @@ const addBranch = g => nameForm(`New branch in ${g.name}`, '', 'Add branch', asy
 
 const OVERVIEW = {
   title: 'Overview', sub: 'What is connected right now.',
-  actions: () => [button('Add device', async () => deviceForm(), 'primary', 'plus')],
+  actions: () => [button('Add record', async () => recordForm(), 'primary', 'plus')],
   update(root) {
     const branches = allBranches(), online = branches.filter(x => x.b.online).length;
     const kpi = (glyph, label, value) => el('div', { className: 'card kpi' }, el('i', {}, icon(glyph)), el('div', {}, el('span', { textContent: label }), el('b', { textContent: value })));
@@ -196,16 +206,52 @@ const OVERVIEW = {
         kpi('branch', 'Branches offline', branches.length - online), kpi('home', 'Gyms', data.gyms.length)),
       el('div', { className: 'split' },
         el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Branch status' }), el('a', { className: 'btn ghost sm', href: '#/branches', textContent: 'Manage' })),
-          rows.length ? table([th('Branch'), th('Status'), th('Devices', 'end')], rows) : empty('branch', 'No branches yet', 'Add a gym and a branch, or import your records.', button('Add gym', async () => addGym(), 'primary'))),
+          rows.length ? table([th('Branch'), th('Status'), th('Devices', 'end')], rows) : empty('branch', 'No branches yet', 'Add a record, or add a gym and a branch.', button('Add gym', async () => addGym(), 'primary'))),
         el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Quick actions' })), el('div', { className: 'quick' },
-          button('Add gym', async () => addGym(), '', 'plus'), el('a', { className: 'btn', href: '#/import' }, icon('upload'), 'Import records'), el('a', { className: 'btn', href: '#/files' }, icon('file'), 'Setup files'))))));
+          button('Add gym', async () => addGym(), '', 'plus'), el('a', { className: 'btn', href: '#/records' }, icon('table'), 'Records'), el('a', { className: 'btn', href: '#/files' }, icon('file'), 'Setup files'))))));
+  },
+};
+
+const RECORDS = {
+  title: 'Records', sub: 'Your installation sheet. One row is one device.',
+  actions: () => [el('a', { className: 'btn', href: '#/import' }, icon('upload'), 'Import'), button('Add record', async () => recordForm(), 'primary', 'plus')],
+  mount(root) {
+    this.rows = []; this.secrets = false; this.q = ''; this.results = el('div');
+    const search = input('q', '', { type: 'search', placeholder: 'Search any column', ariaLabel: 'Search records', oninput: e => { this.q = e.target.value.trim().toLowerCase(); this.draw(); } });
+    const reveal = el('button', { type: 'button', className: 'btn', textContent: 'Show passwords', onclick: () => { this.secrets = !this.secrets; reveal.textContent = this.secrets ? 'Hide passwords' : 'Show passwords'; this.changed(); } });
+    root.replaceChildren(el('div', { className: 'card' }, el('div', { className: 'toolbar' }, el('div', { className: 'search' }, icon('search'), search), reveal), this.results));
+  },
+  update() { this.changed(); },
+  changed() { run0(async () => { const asked = this.secrets, { rows } = await api('records', { secrets: asked }); if (asked === this.secrets) { this.rows = rows; this.draw(); } }); },
+  draw() {
+    const value = (r, k) => String(k === 'gym' ? r.gymName : k === 'branch' ? r.branchName : r[k] ?? '');
+    const numbered = this.rows.map((r, i) => ({ r, n: i + 1 }));
+    const list = numbered.filter(({ r }) => !this.q || SHEET.filter(([k]) => !SECRETS.includes(k)).map(([k]) => value(r, k)).join(' ').toLowerCase().includes(this.q));
+    if (!list.length) return this.results.replaceChildren(this.rows.length ? empty('search', 'Nothing matches', 'Try a different search.')
+      : empty('table', 'No records yet', 'Add your first record, or import the old ones.', el('a', { className: 'btn', href: '#/import', textContent: 'Import' }), button('Add record', async () => recordForm(), 'primary')));
+    const cell = (r, k) => {
+      const text = value(r, k), masked = SECRETS.includes(k) && !this.secrets;
+      return el('td', { textContent: text, className: k === 'ip' || SECRETS.includes(k) ? 'mono' : '', title: text && !masked ? `${text}\nClick to copy` : '', onclick: () => { if (text && !masked) copy(text); } });
+    };
+    const rows = list.map(({ r, n }) => {
+      const where = { gym: r.gym, branch: r.branch, device: r.device };
+      return el('tr', {}, el('td', { className: 'num', textContent: n }), ...SHEET.map(([k]) => cell(r, k)),
+        el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/${r.gym}/${r.branch}/${r.device}`, target: '_blank', textContent: 'Open' }),
+          button('Edit', async () => recordForm({ ...await api('record', where), gym: r.gymName, branch: r.branchName }, where), 'sm'),
+          button('Delete', async () => ask('Delete this record?', `${r.gymName} / ${r.branchName}, ${r.ip}. The device and its link are removed.`, 'Delete record', async () => { await api('remove', where); this.changed(); }), 'ghost sm')));
+    });
+    const old = this.results.querySelector('.table-wrap'), x = old?.scrollLeft || 0, y = old?.scrollTop || 0;
+    const wrap = table([th('S.no', 'num'), ...SHEET.map(([, label]) => th(label)), th('', 'end')], rows);
+    wrap.classList.add('sheet');
+    this.results.replaceChildren(wrap, el('div', { className: 'pager' }, el('span', { textContent: `${list.length} of ${this.rows.length} records` }), el('span', { textContent: 'Click a cell to copy it.' })));
+    wrap.scrollLeft = x; wrap.scrollTop = y;
   },
 };
 
 const SORTS = { device: x => x.d.id, gym: x => `${x.label} ${String(x.d.machineNo || '').padStart(4, '0')} ${x.d.id}`, ip: x => x.d.ip.split('.').map(n => n.padStart(3, '0')).join('.'), serial: x => x.d.serial || '', model: x => x.d.model || '' };
 const DEVICES = {
   title: 'Devices', sub: 'Every device across your gyms. Click a row for its full record.',
-  actions: () => [el('a', { className: 'btn', href: '#/import' }, icon('upload'), 'Import'), button('Add device', async () => deviceForm(), 'primary', 'plus')],
+  actions: () => [button('Add device', async () => recordForm(), 'primary', 'plus')],
   mount(root) {
     const pick = (key, options, label) => select(key, options, filters[key], { ariaLabel: label, onchange: e => { filters[key] = e.target.value; filters.page = 1; this.update(); } });
     const search = input('q', filters.q, { type: 'search', placeholder: 'Search name, IP, serial number, model, location', ariaLabel: 'Search', oninput: e => { filters.q = e.target.value; filters.page = 1; this.update(); } });
@@ -227,7 +273,7 @@ const DEVICES = {
       && (!q || [x.d.id, x.d.ip, x.d.serial, x.d.model, x.d.location, x.d.department, x.d.installer, x.label].join(' ').toLowerCase().includes(q)));
     list.sort((a, b) => SORTS[filters.sort](a).localeCompare(SORTS[filters.sort](b), undefined, { numeric: true }) * (filters.desc ? -1 : 1));
     if (!list.length) return this.results.replaceChildren(everything.length ? empty('search', 'Nothing matches', 'Try a different search or filter.')
-      : empty('device', 'No devices yet', 'Import your sheet or add the first device.', el('a', { className: 'btn', href: '#/import', textContent: 'Import records' }), button('Add device', async () => deviceForm(), 'primary')));
+      : empty('device', 'No devices yet', 'Every record you add shows here.', button('Add record', async () => recordForm(), 'primary')));
     const per = 25, pages = Math.ceil(list.length / per);
     filters.page = Math.min(filters.page, pages);
     const from = (filters.page - 1) * per, slice = list.slice(from, from + per);
@@ -257,7 +303,7 @@ function branchRow(x) {
     td(statusBadge(x.b.online)),
     el('td', { textContent: x.b.devices.length }),
     el('td', { className: 'mono' }, x.b.subnet ? `/${x.key}/67` : '—', x.b.subnet ? el('small', { textContent: `opens ${x.b.subnet}.67` }) : null),
-    el('td', { className: 'end' }, scan, button('Add device', async () => deviceForm({ ...x, d: null }), 'sm'),
+    el('td', { className: 'end' }, scan, button('Add device', async () => deviceForm(x), 'sm'),
       menu(`Actions for ${x.label}`, [
         ['View devices', () => { Object.assign(filters, { q: x.b.name, gym: x.g.id, status: '', method: '', type: '', page: 1 }); location.hash = '#/devices'; }],
         ['Setup files', () => { location.hash = `#/files/${x.key}`; }],
@@ -316,8 +362,8 @@ const FILES = {
 };
 
 const IMPORT = {
-  title: 'Import records', sub: 'From Excel, CSV or PDF. You see everything before it is saved.',
-  actions: () => [],
+  title: 'Import old records', sub: 'From Excel, CSV or PDF. You see everything before it is saved.',
+  actions: () => [el('a', { className: 'btn', href: '#/records', textContent: 'Back to records' })],
   mount(root) { this.root = root; this.choose(); },
   update() {},
   steps(now) { return el('div', { className: 'steps' }, ...['Choose file', 'Check', 'Done'].map((t, i) => el('span', { className: i === now ? 'now' : '' }, el('b', { textContent: i + 1 }), t))); },
@@ -360,17 +406,17 @@ const IMPORT = {
   done(result, skipped) {
     this.root.replaceChildren(el('div', { className: 'stack' }, this.steps(2), el('div', { className: 'card' },
       empty('upload', `${result.saved} devices saved`, skipped ? `${skipped} rows were skipped.` : 'Importing the same file again updates these devices.',
-        el('a', { className: 'btn primary', href: '#/devices', textContent: 'View devices' }), button('Import another', async () => this.choose())),
+        el('a', { className: 'btn primary', href: '#/records', textContent: 'View records' }), button('Import another', async () => this.choose())),
       result.errors.length ? el('div', { className: 'pad error' }, ...result.errors.map(e => el('div', { textContent: e }))) : null)));
   },
 };
 
 // ---------- shell ----------
-const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'] };
+const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'] };
 const current = () => { const [name, ...rest] = location.hash.replace(/^#\//, '').split('/'); return [name in PAGES ? name : 'overview', rest.join('/')]; };
 function nav() {
-  const here = current()[0], counts = { devices: allDevices().length, branches: allBranches().length };
-  $('nav').replaceChildren(...Object.entries(PAGES).map(([name, [, glyph, label]]) => el('a', { className: 'nav', href: `#/${name}`, ariaCurrent: name === here ? 'page' : 'false' },
+  const here = current()[0].replace('import', 'records'), counts = { records: allDevices().length, devices: allDevices().length, branches: allBranches().length };
+  $('nav').replaceChildren(...Object.entries(PAGES).filter(([name]) => name !== 'import').map(([name, [, glyph, label]]) => el('a', { className: 'nav', href: `#/${name}`, ariaCurrent: name === here ? 'page' : 'false' },
     icon(glyph), label, loaded && counts[name] !== undefined ? el('em', { textContent: counts[name] }) : null)));
 }
 function mount() {

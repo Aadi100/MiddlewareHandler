@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from .. import config
 from ..models import branch as branches, files, gym as gyms
 from ..models.validators import slug
-from ..services import hub, importer, sheets
+from ..services import hub, importer, records, sheets
 from ..services.http import public_url, reply
 from ..views import render
 
@@ -102,6 +102,10 @@ async def dispatch(action, body):
     if action == 'file-delete':
         await files.delete(body.get('id'))
         return {}
+    if action == 'records':
+        return {'rows': await records.listing(bool(body.get('secrets')))}
+    if action == 'record-save':
+        return await records.save(body)
     if action == 'import':
         return await import_rows(body)
     if action == 'gym':

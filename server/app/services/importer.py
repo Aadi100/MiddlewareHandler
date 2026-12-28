@@ -1,14 +1,7 @@
 """Saves imported rows as gyms, branches and devices."""
-import re
-
-from ..models import branch as branches, gym as gyms
-from ..models.validators import slug
+from ..models import branch as branches
+from .records import find_or_create, free_name, method_from
 from .sheets import MAX_ROWS
-
-
-def _method(location):
-    text = re.sub(r'[^a-z]', '', location.lower())
-    return 'checkin' if 'checkin' in text else 'checkout' if 'checkout' in text else None
 
 
 def _name(row, devices, taken):
@@ -16,11 +9,7 @@ def _name(row, devices, taken):
     for name, d in devices.items():
         if name not in taken and ((row.get('serial') and d.get('serial') == row['serial']) or d['ip'] == row.get('ip')):
             return name
-    base = re.sub(r'[^a-z0-9]+', '-', row.get('location', '').lower()).strip('-')[:17].strip('-') or 'device'
-    name, n = base, 2
-    while name in devices or name in taken:
-        name, n = f'{base}-{n}', n + 1
-    return name
+    return free_name(row.get('location', ''), devices, taken)
 
 
 async def run(rows):
@@ -31,18 +20,12 @@ async def run(rows):
     for number, raw in enumerate(rows, 1):
         try:
             row = {str(k): str(v).strip() for k, v in raw.items() if str(v).strip() not in ('', '-')}
-            gym_name, branch_name = row.get('gym', ''), row.get('branch') or 'Main'
-            g, b = slug(gym_name), slug(branch_name)
-            if not g or not b:
-                raise ValueError('Gym or branch name is missing.')
-            if not await gyms.get(g):
-                await gyms.create(gym_name)
-            if not await branches.get(g, b):
-                await branches.create(g, branch_name)
+            branches.check_address(row)
+            g, b, _ = await find_or_create(row.get('gym', ''), row.get('branch', ''))
             branch = await branches.get(g, b)
             taken = used.setdefault((g, b), set())
             name = _name(row, branch['devices'], taken)
-            method = _method(row.get('location', ''))
+            method = method_from(row.get('location', ''))
             data = {k: v for k, v in row.items() if k not in ('gym', 'branch', 'name', 'method', 'type')}
             await branches.save_device(branch, {**data, 'name': name, **({'method': method} if method else {})})
             taken.add(name)

@@ -100,20 +100,25 @@ async def remember_number(branch, dev):
     branch['numbers'].append(dev)
 
 
+def check_address(data):
+    """(ip, port) as they will be saved, or ValueError."""
+    parsed = ipaddress.ip_address(str(data.get('ip', '')).strip())
+    port = int(data.get('port') or 80)
+    if parsed.version != 4 or not parsed.is_private:
+        raise ValueError('Enter a local IP such as 192.168.18.67.')
+    if not 1 <= port <= 65535:
+        raise ValueError('Port must be between 1 and 65535.')
+    return str(parsed), port
+
+
 async def save_device(branch, data):
     devices = branch['devices']
     name = str(data.get('name') or '').strip().lower().replace(' ', '-')
     if not name:
         name = next(f'device{i}' for i in range(1, 1000) if f'device{i}' not in devices)
-    ip = str(data.get('ip', '')).strip()
-    port = int(data.get('port') or 80)
     if not NAME.fullmatch(name):
         raise ValueError('Device name: up to 20 letters, numbers or dashes.')
-    parsed = ipaddress.ip_address(ip)
-    if parsed.version != 4 or not parsed.is_private:
-        raise ValueError('Enter a local IP such as 192.168.18.67.')
-    if not 1 <= port <= 65535:
-        raise ValueError('Port must be between 1 and 65535.')
+    ip, port = check_address(data)
     old = devices.get(name, {})
     # A field that is not sent keeps its saved value.
     value = lambda key, default: str(data.get(key, old.get(key, default))).strip()
@@ -122,8 +127,9 @@ async def save_device(branch, data):
         raise ValueError('Method must be check-in, check-out or both.')
     if kind not in ('member', 'staff'):
         raise ValueError('Device type must be member or staff.')
-    device = {'ip': str(parsed), 'port': port, 'location': value('location', '')[:60],
+    device = {'ip': ip, 'port': port, 'location': value('location', '')[:60],
               'department': value('department', '')[:60], 'method': method, 'type': kind}
+    device['created'] = old.get('created') or float(data.get('created') or time.time())     # keeps the sheet order
     for key in record.PLAIN:
         device[key] = value(key, '')[:record.LIMIT]
     for key in record.SECRET:

@@ -20,7 +20,7 @@ nav,.side-foot{display:grid;gap:2px}
 .nav[aria-current=page] svg{color:var(--accent)}
 .nav em{margin-left:auto;font-style:normal;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 
-main{padding:24px 32px 48px;min-width:0;max-width:1440px;width:100%}
+main{padding:24px 32px 48px;min-width:0;width:100%}
 .page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .page-head h1{font-size:21px;font-weight:650;letter-spacing:-.015em}
 .page-head p{color:var(--muted)}
@@ -96,6 +96,13 @@ td.end>*{vertical-align:middle;margin-left:4px}
 .preview td{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 textarea{width:100%;height:150px;padding:10px 12px;border:1px solid var(--strong);border-radius:8px;background:var(--surface);outline:0;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;resize:vertical}
 .pad{padding:16px}
+.sheet{max-height:calc(100vh - 250px);overflow:auto}
+.sheet th{position:sticky;top:0;z-index:2}
+.sheet th,.sheet td{border-right:1px solid var(--line);white-space:nowrap}
+.sheet td{max-width:230px;overflow:hidden;text-overflow:ellipsis;cursor:copy}
+.sheet .num{position:sticky;left:0;z-index:1;width:56px;background:var(--sunken);text-align:center;cursor:default}
+.sheet td.end,.sheet th.end{position:sticky;right:0;z-index:1;max-width:none;overflow:visible;cursor:default;background:var(--surface);border-left:1px solid var(--line)}
+.sheet th.num,.sheet th.end{z-index:3;background:var(--sunken)}
 
 .menu{display:inline-block;position:relative;text-align:left}
 .menu summary{list-style:none}
