@@ -1,0 +1,51 @@
+"""Turns templates and data into response bodies."""
+import json
+from html import escape
+from pathlib import Path
+from string import Template
+
+VIEWS = Path(__file__).parent
+
+
+def _read(name):
+    return (VIEWS / name).read_text(encoding='utf-8')
+
+
+def _page(title, template, **values):
+    body = Template(_read(template)).substitute({k: escape(v) for k, v in values.items()})
+    return Template(_read('layout.html')).substitute(title=title, css=_read('style.css'), body=body)
+
+
+def login(error=''):
+    return _page('Sign in', 'login.html', message=error or 'Enter the password to reach your device.')
+
+
+def offline():
+    return _page('Device offline', 'offline.html')
+
+
+def not_found():
+    return _page('Not found', 'not_found.html', heading='Not found', message='Check the gym, branch and device '
+                 'names. A number works after that branch laptop has connected once.')
+
+
+def unknown_device():
+    return _page('Unknown device', 'not_found.html', heading='Unknown device', message='Open it from your dashboard.')
+
+
+def dashboard():
+    return _read('dashboard.html')
+
+
+def as_json(data):
+    return json.dumps(data)
+
+
+def state_tree(domain, gyms, branches, online):
+    """The dashboard's data. Key hashes are never included."""
+    return {'domain': domain, 'gyms': [
+        {'id': g['_id'], 'name': g['name'], 'branches': [
+            {'id': b['branch'], 'name': b['name'], 'online': online((b['gym'], b['branch'])), 'subnet': b['subnet'],
+             'devices': [{'id': n, **d} for n, d in b['devices'].items()]}
+            for b in branches if b['gym'] == g['_id']]}
+        for g in gyms]}

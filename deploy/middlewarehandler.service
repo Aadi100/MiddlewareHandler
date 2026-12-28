@@ -1,0 +1,18 @@
+# VPS: copy to /etc/systemd/system/middlewarehandler.service
+[Unit]
+Description=MiddlewareHandler relay
+After=network-online.target mongod.service
+Wants=mongod.service
+
+[Service]
+WorkingDirectory=/opt/middlewarehandler/server
+ExecStart=/opt/middlewarehandler/venv/bin/python server.py
+Restart=always
+DynamicUser=yes
+# Lets the service read config.json, which other users on this server cannot.
+SupplementaryGroups=mhconfig
+StateDirectory=middlewarehandler
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target
