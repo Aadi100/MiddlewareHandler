@@ -100,7 +100,7 @@ Gym and branch ids are the name in lowercase without spaces.
 - **Import** (a button on Records) reads `.xlsx`, `.csv`, `.pdf` or pasted cells and shows a preview before saving. One row of column
   titles must include `Gym` and `ip`. PDF tables are best-effort, so check the preview.
 - **Logs** is a viewer for the app logs. For each PC the last 7 days that have logs are kept; older days are removed.
-- **Apps** shows each desktop middleware app (open or closed, usage) and the SQL backups and logs it sends.
+- Each **branch** has its own page: devices, desktop app (open or closed, usage), backups, logs and settings. **Ctrl+K** finds any branch, device or page.
   Endpoints and the .NET class are in `client/dotnet`. Uploads are encrypted with `record.key`.
 - **Setup files** has a **Middleware versions** tab (number, date, changes, file; the newest date is marked Latest)
   and an **Other files** tab. Files are stored in MongoDB, up to 500 MB each (`maxUploadMB` in `config.json`, and `client_max_body_size` in Nginx).

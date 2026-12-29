@@ -12,6 +12,8 @@ const ICONS = {
   logs: '<path d="M4 6h16M4 10h10M4 14h16M4 18h8"/>',
   db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.700 3.600 3 8 3s8-1.300 8-3V5M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  template: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M10 9v12"/>',
+  next: '<path d="m9 6 6 6-6 6"/>', check: '<path d="m5 13 4 4L19 7"/>',
   code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
   out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
@@ -68,6 +70,23 @@ const table = (heads, rows) => el('div', { className: 'table-wrap' }, el('table'
 const th = (textContent, className = '') => el('th', { textContent, className });
 const td = (...kids) => el('td', {}, ...kids);
 const size = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+
+// Grey bars in the shape of the content, shown only if loading takes long enough to notice.
+function pending(node, rows = 4) {
+  setTimeout(() => { if (!node.firstChild) node.append(el('div', { className: 'skeleton', ariaBusy: 'true' }, ...Array.from({ length: rows }, () => el('i')))); }, 180);
+  return node;
+}
+const card = (title, body, ...actions) => el('div', { className: 'card' }, title ? el('div', { className: 'card-head' }, el('h2', { textContent: title }), el('div', { className: 'group' }, ...actions)) : null, body);
+const tabBar = tabs => el('div', { className: 'tabs' }, ...tabs.map(([label, href, here, count]) => el('a', { href, ariaCurrent: here ? 'page' : 'false' }, label, count === undefined ? null : el('em', { textContent: count }))));
+const link = (href, ...kids) => el('a', { href, className: 'cell-link', onclick: e => e.stopPropagation() }, ...kids);
+const branchHref = (x, tab) => `#/branch/${x.key}${tab ? `/${tab}` : ''}`;
+function setHead(title, sub, actions = [], badge) {
+  $('head').replaceChildren(el('div', {}, el('h1', {}, title, badge || null), sub ? el('p', { textContent: sub }) : null), el('div', { className: 'group' }, ...actions));
+}
+function setCrumbs(...trail) {
+  $('crumbs').replaceChildren(...trail.flatMap(([label, href], i) => [i ? el('span', { textContent: '/' }) : null, href ? el('a', { href, textContent: label }) : el('b', { textContent: label })]).filter(Boolean));
+  document.title = `${trail.at(-1)[0]} · MiddlewareHandler`;
+}
 
 // ---------- data ----------
 const allBranches = () => data.gyms.flatMap(g => g.branches.map(b => ({ g, b, key: `${g.id}/${b.id}`, label: `${g.name} / ${b.name}` })));
@@ -204,36 +223,59 @@ const addGym = () => dialog('New gym', [nameField(), ...detailFields()], 'Add gy
 const addBranch = g => dialog(`New branch in ${g.name}`, [nameField(), ...detailFields()], 'Add branch', async v => { showKey((await api('branch', { gym: g.id, ...v })).key, `${g.name} / ${v.name}`); return false; });
 const editDetails = (title, of, ids) => dialog(title, detailFields(of), 'Save details', v => api('details', { ...ids, ...v }), { sub: 'Replies to emails from this gym or branch go to its email.' });
 
+// What a person should look at, worst first.
+function attention(apps, backups, latest) {
+  const items = [];
+  for (const x of allBranches()) {
+    const mine = apps.filter(a => `${a.gym}/${a.branch}` === x.key);
+    if (!x.b.online) items.push([0, x, 'Laptop offline', x.b.subnet ? 'Its devices cannot be opened.' : 'It has never connected.', '']);
+    for (const a of mine) if (release(a.version, latest)?.old) items.push([2, x, 'Old app version', `${a.pc} runs ${a.version}, latest is ${latest}.`, 'app']);
+    const last = backups.find(f => f.scope === x.key);
+    if (mine.length && (!last || Date.now() / 1000 - last.date > 48 * 3600)) items.push([1, x, 'No recent backup', last ? `Last one ${when(last.date)}.` : 'None received yet.', 'backups']);
+  }
+  return items.sort((a, b) => a[0] - b[0] || a[1].label.localeCompare(b[1].label));
+}
 const OVERVIEW = {
-  title: 'Overview', sub: 'What is connected right now.',
+  title: 'Overview', sub: 'The health of every branch.',
   actions: () => [button('Add record', async () => recordForm(), 'primary', 'plus')],
-  update(root) {
-    const branches = allBranches(), online = branches.filter(x => x.b.online).length;
-    const figure = (label, value) => el('div', {}, el('span', { textContent: label }), el('b', { textContent: value }));
-    const rows = [...branches].sort((a, b) => a.b.online - b.b.online || a.label.localeCompare(b.label)).map(x => el('tr', { className: 'click', onclick: () => { Object.assign(filters, { q: '', gym: x.g.id, status: '', method: '', type: '', page: 1 }); location.hash = '#/devices'; } },
-      td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.g.name })), td(statusBadge(x.b.online)), el('td', { className: 'end', textContent: `${x.b.devices.length} ${x.b.devices.length === 1 ? 'device' : 'devices'}` })));
-    root.replaceChildren(el('div', { className: 'stack' },
-      el('div', { className: 'summary' }, figure('Devices', allDevices().length), figure('Branches online', `${online} of ${branches.length}`), figure('Branches offline', branches.length - online), figure('Gyms', data.gyms.length)),
-      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Branches' }), el('a', { className: 'btn ghost sm', href: '#/branches', textContent: 'Manage' })),
-        rows.length ? table([th('Branch'), th('Status'), th('Devices', 'end')], rows) : empty('branch', 'No branches yet', 'Add a record, or add a gym and a branch.', button('Add gym', async () => addGym(), 'primary'))),
-      this.activity));
+  mount(root) {
+    this.figures = el('div'); this.alerts = el('div'); this.side = el('div', { className: 'stack' });
+    root.replaceChildren(el('div', { className: 'stack' }, this.figures, el('div', { className: 'split' }, this.alerts, this.side)));
+    pending(this.side);
+    this.load();
   },
-  mount() { this.activity = el('div', { className: 'two' }); this.load(); },
+  update() {
+    const branches = allBranches(), online = branches.filter(x => x.b.online).length, offline = branches.length - online;
+    const figure = (label, value, href, cls = '') => el('a', { href }, el('span', { textContent: label }), el('b', { textContent: value, className: cls }));
+    this.figures.replaceChildren(el('div', { className: 'stats' }, figure('Branches online', `${online} / ${branches.length}`, '#/branches'),
+      figure('Branches offline', offline, '#/branches', offline ? 'bad' : ''), figure('Devices', allDevices().length, '#/devices'), figure('Gyms', data.gyms.length, '#/branches')));
+    this.draw();
+  },
+  draw() {
+    if (!this.apps) return;
+    const items = attention(this.apps, this.backups, this.latest);
+    this.alerts.replaceChildren(card(`Needs attention${items.length ? ` (${items.length})` : ''}`, !allBranches().length
+      ? empty('branch', 'Start with your first branch', 'Add a gym and a branch, then connect its laptop.', button('Add gym', async () => addGym(), 'primary'))
+      : items.length ? el('div', { className: 'list' }, ...items.map(([level, x, title, detail, tab]) => el('a', { href: branchHref(x, tab) },
+        el('i', { className: `dot ${['bad', 'warn', 'note'][level]}` }), el('span', { className: 'grow' }, el('b', { textContent: title }), el('small', { textContent: `${x.label} · ${detail}` })), icon('next'))))
+        : empty('check', 'All clear', 'Every branch is online, backed up and on the latest version.')));
+  },
   // Desktop apps and backups are not part of the live state, so they are fetched here.
   load() {
     run0(async () => {
-      const [a, b] = await Promise.all([api('apps'), api('app-files', { kind: 'backup' })]);
+      const [a, b, v] = await Promise.all([api('apps'), api('app-files', { kind: 'backup' }), api('versions')]);
+      Object.assign(this, { apps: a.apps, backups: b.files, latest: v.versions[0]?.version });
       const names = Object.fromEntries(allBranches().map(x => [x.key, x.label]));
-      const panel = (title, href, body) => el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: title }), el('a', { className: 'btn ghost sm', href, textContent: 'View all' })), body);
-      this.activity.replaceChildren(
-        panel('Desktop apps', '#/apps', a.apps.length ? table([th('Branch'), th('App'), th('Last seen', 'end')], a.apps.slice(0, 6).map(p => el('tr', {},
-          td(el('strong', { textContent: names[`${p.gym}/${p.branch}`] || `${p.gym}/${p.branch}` }), el('small', { textContent: p.pc })),
-          td(el('span', { className: `badge ${p.open ? 'on' : 'off'}`, textContent: p.open ? 'Open' : 'Closed' })), el('td', { className: 'end', textContent: when(p.lastSeen) }))))
-          : empty('app', 'No app connected yet', 'Create an app key on the Apps page and put it in the desktop app.')),
-        panel('Latest backups', '#/apps', b.files.length ? table([th('Branch'), th('Received'), th('', 'end')], b.files.slice(0, 6).map(f => el('tr', {},
-          td(el('strong', { textContent: names[f.scope] || f.scope }), el('small', { textContent: `${f.pc} · ${size(f.size)}` })), el('td', { textContent: when(f.date) }),
-          el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
-          : empty('db', 'No backups yet', 'Backups sent by the desktop app show here.')));
+      this.side.replaceChildren(
+        card('Desktop apps', a.apps.length ? el('div', { className: 'list' }, ...a.apps.slice(0, 6).map(p => el('a', { href: `#/branch/${p.gym}/${p.branch}/app` },
+          el('span', { className: 'grow' }, el('b', { textContent: names[`${p.gym}/${p.branch}`] || `${p.gym}/${p.branch}` }), el('small', { textContent: `${p.pc} · seen ${when(p.lastSeen)}` })),
+          el('span', { className: `badge ${p.open ? 'on' : 'off'}`, textContent: p.open ? 'Open' : 'Closed' }))))
+          : empty('app', 'No app connected yet', 'Create an app key on a branch page and put it in the desktop app.')),
+        card('Latest backups', b.files.length ? el('div', { className: 'list' }, ...b.files.slice(0, 5).map(f => el('div', {},
+          el('span', { className: 'grow' }, el('b', { textContent: names[f.scope] || f.scope }), el('small', { textContent: `${when(f.date)} · ${size(f.size)} · ${f.pc}` })),
+          el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' }))))
+          : empty('db', 'No backups yet', 'Backups sent by the desktop app show here.'), el('a', { className: 'btn ghost sm', href: '#/backups', textContent: 'View all' })));
+      this.draw();
     });
   },
 };
@@ -263,8 +305,9 @@ const RECORDS = {
       const where = { gym: r.gym, branch: r.branch, device: r.device };
       return el('tr', {}, el('td', { className: 'num', textContent: n }), ...SHEET.map(([k]) => cell(r, k)),
         el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/${r.gym}/${r.branch}/${r.device}`, target: '_blank', textContent: 'Open' }),
-          button('Edit', async () => recordForm({ ...await api('record', where), gym: r.gymName, branch: r.branchName }, where), 'sm'),
-          button('Delete', async () => ask('Delete this record?', `${r.gymName} / ${r.branchName}, ${r.ip}. The device and its link are removed.`, 'Delete record', async () => { await api('remove', where); this.changed(); }), 'ghost sm')));
+          menu(`Actions for ${r.ip}`, [
+            ['Edit record', async () => recordForm({ ...await api('record', where), gym: r.gymName, branch: r.branchName }, where)],
+            ['Delete record', async () => ask('Delete this record?', `${r.gymName} / ${r.branchName}, ${r.ip}. The device and its link are removed.`, 'Delete record', async () => { await api('remove', where); this.changed(); }), 'red']])));
     });
     const old = this.results.querySelector('.table-wrap'), x = old?.scrollLeft || 0, y = old?.scrollTop || 0;
     const wrap = table([th('S.no', 'num'), ...SHEET.map(([, label]) => th(label)), th('', 'end')], rows);
@@ -321,38 +364,138 @@ const DEVICES = {
   },
 };
 
-function branchRow(x) {
-  const scan = button('Scan', () => scanBranch(x), 'sm');
-  scan.disabled = !x.b.online;
-  return el('tr', {},
-    td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.b.subnet ? `Network ${x.b.subnet}.x` : 'Laptop has not connected yet' }), detailLine(x.b) ? el('small', { textContent: detailLine(x.b) }) : null),
-    td(statusBadge(x.b.online)),
-    el('td', { textContent: x.b.devices.length }),
-    el('td', { className: 'mono' }, x.b.subnet ? `/${x.key}/67` : '—', x.b.subnet ? el('small', { textContent: `opens ${x.b.subnet}.67` }) : null),
-    el('td', { className: 'end' }, scan, button('Add device', async () => deviceForm(x), 'sm'),
-      menu(`Actions for ${x.label}`, [
-        ['View devices', () => { Object.assign(filters, { q: x.b.name, gym: x.g.id, status: '', method: '', type: '', page: 1 }); location.hash = '#/devices'; }],
-        ['Branch details', async () => editDetails(`Details of ${x.label}`, x.b, idsOf(x))],
-        ['Rename branch', async () => nameForm('Rename branch', x.b.name, 'Save', v => api('rename', { ...idsOf(x), ...v }))],
-        ['New branch key', async () => ask('Create a new key?', 'The old key stops working. The branch laptop stays offline until you enter the new one.', 'Create new key', async () => { showKey((await api('key', idsOf(x))).key, x.label); return false; })],
-        ['Delete branch', async () => ask(`Delete ${x.b.name}?`, 'The branch, its devices, records and files are removed.', 'Delete branch', () => api('remove', idsOf(x))), 'red']])));
+// "v2.1.0" and "2.1" are the same release.
+function release(version, latest) {
+  if (!latest || !version) return null;
+  const plain = v => v.trim().replace(/^v/i, '').replace(/(\.0)+$/, '');
+  return { old: plain(version) !== plain(latest) };
 }
+const versionBadge = (version, latest) => { const r = release(version, latest); return r && el('span', { className: `badge ${r.old ? 'warn' : 'on'}`, textContent: r.old ? `Latest is ${latest}` : 'Latest' }); };
+const gymMenu = g => menu(`Actions for ${g.name}`, [
+  ['Add branch…', async () => addBranch(g)],
+  ['Gym details…', async () => editDetails(`Details of ${g.name}`, g, { gym: g.id })],
+  ['Rename gym…', async () => nameForm('Rename gym', g.name, 'Save', v => api('rename', { gym: g.id, ...v }))],
+  ['Delete gym…', async () => ask(`Delete ${g.name}?`, 'The gym, its branches, devices, records and files are removed.', 'Delete gym', () => api('remove', { gym: g.id })), 'red']]);
+const rotateKey = x => ask('Create a new branch key?', 'The old key stops working. The branch laptop stays offline until you enter the new one.', 'Create new key', async () => { showKey((await api('key', idsOf(x))).key, x.label); return false; });
+const deleteBranch = x => ask(`Delete ${x.b.name}?`, 'The branch, its devices, records and files are removed.', 'Delete branch', async () => { await api('remove', idsOf(x)); location.hash = '#/branches'; });
+const appKeyOff = x => ask('Turn off the app key?', 'The desktop app of this branch stops connecting until you give it a new key. Do this if the key may have been copied.', 'Turn off', () => api('app-key-off', idsOf(x)));
+const branchMenu = x => menu(`Actions for ${x.label}`, [
+  ['Add device…', async () => deviceForm(x)],
+  ['Branch details…', async () => editDetails(`Details of ${x.label}`, x.b, idsOf(x))],
+  ['Rename branch…', async () => nameForm('Rename branch', x.b.name, 'Save', v => api('rename', { ...idsOf(x), ...v }))],
+  ['New branch key…', async () => rotateKey(x)],
+  ['Delete branch…', async () => deleteBranch(x), 'red']]);
+
 const BRANCHES = {
-  title: 'Gyms & branches', sub: 'Each branch has one laptop that connects it, using the branch key.',
+  title: 'Branches', sub: 'Each branch has one laptop that connects its devices, and may run your desktop app.',
   actions: () => [button('Add gym', async () => addGym(), 'primary', 'plus')],
-  update(root) {
-    if (!data.gyms.length) return root.replaceChildren(el('div', { className: 'card' }, empty('branch', 'No gyms yet', 'Add your first gym, then a branch to get its key.', button('Add gym', async () => addGym(), 'primary'))));
-    root.replaceChildren(el('div', { className: 'stack' }, ...data.gyms.map(g => el('div', { className: 'card' },
-      el('div', { className: 'card-head' }, el('h2', {}, g.name, el('span', { className: 'badge', textContent: `${g.branches.length} ${g.branches.length === 1 ? 'branch' : 'branches'}` })),
-        el('div', { className: 'group' }, button('Add branch', async () => addBranch(g), 'sm', 'plus'), menu(`Actions for ${g.name}`, [
-          ['Gym details', async () => editDetails(`Details of ${g.name}`, g, { gym: g.id })],
-          ['Rename gym', async () => nameForm('Rename gym', g.name, 'Save', v => api('rename', { gym: g.id, ...v }))],
-          ['Delete gym', async () => ask(`Delete ${g.name}?`, 'The gym, its branches, devices, records and files are removed.', 'Delete gym', () => api('remove', { gym: g.id })), 'red']]))),
-      detailLine(g) ? el('p', { className: 'pad muted', textContent: detailLine(g) }) : null,
-      g.branches.length ? table([th('Branch'), th('Status'), th('Devices'), th('Quick link'), th('', 'end')], g.branches.map(b => branchRow({ g, b, key: `${g.id}/${b.id}`, label: `${g.name} / ${b.name}` })))
-        : empty('branch', 'No branches yet', 'Add a branch to get its key.')))));
+  mount(root) {
+    this.q = ''; this.show_ = 'all'; this.apps = []; this.results = el('div');
+    const search = input('q', '', { type: 'search', placeholder: 'Search gym or branch', ariaLabel: 'Search branches', oninput: e => { this.q = e.target.value.trim().toLowerCase(); this.update(); } });
+    const seg = el('div', { className: 'seg', role: 'group', ariaLabel: 'Status' });
+    const pick = value => { this.show_ = value; seg.replaceChildren(...[['all', 'All'], ['on', 'Online'], ['off', 'Offline']].map(([v, t]) => el('button', { type: 'button', textContent: t, ariaPressed: String(v === value), onclick: () => pick(v) }))); this.update(); };
+    root.replaceChildren(el('div', { className: 'card' }, el('div', { className: 'toolbar' }, el('div', { className: 'search' }, icon('search'), search), seg), this.results));
+    pick('all');
+    this.load();
+  },
+  load() { run0(async () => { const [a, v] = await Promise.all([api('apps'), api('versions')]); this.apps = a.apps; this.latest = v.versions[0]?.version; this.update(); }); },
+  update() {
+    if (!data.gyms.length) return this.results.replaceChildren(empty('branch', 'No gyms yet', 'Add your first gym, then a branch to get its key.', button('Add gym', async () => addGym(), 'primary')));
+    const rows = data.gyms.flatMap(g => {
+      const list = g.branches.map(b => ({ g, b, key: `${g.id}/${b.id}`, label: `${g.name} / ${b.name}` }))
+        .filter(x => (this.show_ === 'all' || x.b.online === (this.show_ === 'on')) && (!this.q || x.label.toLowerCase().includes(this.q)));
+      if (!list.length && (this.q || this.show_ !== 'all' || g.branches.length)) return [];
+      const head = el('tr', { className: 'group-row' }, el('td', { colSpan: 4 }, el('b', { textContent: g.name }), detailLine(g) ? el('span', { textContent: detailLine(g) }) : null),
+        el('td', { className: 'end' }, button('Add branch', async () => addBranch(g), 'ghost sm', 'plus'), gymMenu(g)));
+      return [head, ...list.map(x => {
+        const apps = this.apps.filter(a => `${a.gym}/${a.branch}` === x.key), app = apps.find(a => a.open) || apps[0];
+        return el('tr', { className: 'click', onclick: () => { location.hash = branchHref(x); } },
+          td(link(branchHref(x), x.b.name), el('small', { textContent: x.b.subnet ? `Network ${x.b.subnet}.x` : 'Laptop has not connected yet' })),
+          td(statusBadge(x.b.online)),
+          td(app ? el('span', { className: `badge ${app.open ? 'on' : 'off'}`, textContent: app.open ? 'Open' : 'Closed' }) : el('span', { className: 'muted', textContent: 'Not connected' }),
+            app ? el('small', { textContent: `${app.pc} · version ${app.version || '—'}${release(app.version, this.latest)?.old ? ' (old)' : ''}` }) : null),
+          el('td', { className: 'num-cell', textContent: x.b.devices.length }),
+          el('td', { className: 'end' }, branchMenu(x)));
+      })];
+    });
+    this.results.replaceChildren(rows.length ? table([th('Branch'), th('Laptop'), th('Desktop app'), th('Devices'), th('', 'end')], rows) : empty('search', 'Nothing matches', 'Try a different search or filter.'));
   },
 };
+
+// Everything about one branch in one place.
+const BRANCH = {
+  mount(root, arg) {
+    const [gym, branch, tab] = arg.split('/');
+    this.id = `${gym}/${branch}`; this.tab = ['app', 'backups', 'logs', 'settings'].includes(tab) ? tab : 'devices';
+    this.tabs = el('div'); this.body = el('div');
+    root.replaceChildren(el('div', { className: 'stack' }, this.tabs, this.body));
+    pending(this.body);
+  },
+  update() {
+    const x = allBranches().find(b => b.key === this.id);
+    if (!x) { setCrumbs(['Branches', '#/branches'], ['Not found']); setHead('Branch not found', ''); this.tabs.replaceChildren(); return this.body.replaceChildren(card('', empty('branch', 'This branch no longer exists', 'It may have been deleted.', el('a', { className: 'btn', href: '#/branches', textContent: 'All branches' })))); }
+    setCrumbs(['Branches', '#/branches'], [x.g.name, '#/branches'], [x.b.name]);
+    const scan = button('Scan network', () => scanBranch(x));
+    scan.disabled = !x.b.online;
+    setHead(`${x.g.name} / ${x.b.name}`, detailLine(x.b) || (x.b.subnet ? `Network ${x.b.subnet}.x` : 'The laptop of this branch has not connected yet.'), [scan, button('Add device', async () => deviceForm(x), 'primary', 'plus'), branchMenu(x)], statusBadge(x.b.online));
+    this.tabs.replaceChildren(tabBar([['Devices', branchHref(x), this.tab === 'devices', x.b.devices.length], ...[['app', 'Desktop app'], ['backups', 'Backups'], ['logs', 'Logs'], ['settings', 'Settings']].map(([t, l]) => [l, branchHref(x, t), this.tab === t])]));
+    this[this.tab](x);
+  },
+  devices(x) {
+    const rows = x.b.devices.map(d => ({ ...x, d })).map(y => el('tr', { className: 'click', tabIndex: 0, onclick: () => run(() => viewDevice(y)), onkeydown: e => { if (e.key === 'Enter' && e.target.tagName === 'TR') run(() => viewDevice(y)); } },
+      td(el('strong', { textContent: y.d.id }), el('small', { textContent: y.d.location || '—' })),
+      el('td', { className: 'mono', textContent: y.d.port === 80 ? y.d.ip : `${y.d.ip}:${y.d.port}` }),
+      td(y.d.model || '—', y.d.serial ? el('small', { textContent: y.d.serial }) : null),
+      td(METHODS[y.d.method || 'both'], el('small', { textContent: TYPES[y.d.type || 'member'] })),
+      el('td', { className: 'end' }, el('a', { className: 'btn sm', href: linkOf(y), target: '_blank', textContent: 'Open', onclick: e => e.stopPropagation() }),
+        menu(`Actions for ${y.d.id}`, [['View record', () => viewDevice(y)], ['Edit device…', () => editDevice(y)], ['Copy link', () => copy(location.origin + linkOf(y), 'Link copied.')], ['Remove device…', async () => removeDevice(y), 'red']]))));
+    this.body.replaceChildren(card('', rows.length ? table([th('Device'), th('IP address'), th('Model / serial'), th('Method'), th('', 'end')], rows)
+      : empty('device', 'No devices yet', x.b.online ? 'Scan the branch network to find them, or add one by its IP.' : 'Add one by its IP, or connect the laptop and scan.', button('Add device', async () => deviceForm(x), 'primary'))),
+      x.b.subnet ? el('p', { className: 'hint', textContent: `Any address on this network opens as /${x.key}/67 (that is ${x.b.subnet}.67).` }) : '');
+  },
+  // The tabs below load their own data, then draw it if the person is still on the same page.
+  fetch(job) { const body = this.body, id = `${this.id}/${this.tab}`; run0(async () => { const draw = await job(); if (body === this.body && id === `${this.id}/${this.tab}`) body.replaceChildren(...draw()); }); },
+  app(x) {
+    this.fetch(async () => {
+      const [a, v] = await Promise.all([api('apps'), api('versions')]);
+      const latest = v.versions[0]?.version, mine = a.apps.filter(p => `${p.gym}/${p.branch}` === x.key);
+      const fact = (label, ...value) => el('div', {}, el('dt', { textContent: label }), el('dd', {}, ...value));
+      return () => [el('div', { className: 'stack' },
+        ...(mine.length ? mine.map(p => card(p.pc, el('dl', { className: 'facts' },
+          fact('Version', p.version || '—', ' ', versionBadge(p.version, latest) || ''), fact('Last opened', when(p.lastOpened)), fact('Last seen', when(p.lastSeen)),
+          fact('Used today', hours(p.today)), fact('Used in 30 days', hours(p.month))), el('span', { className: `badge ${p.open ? 'on' : 'off'}`, textContent: p.open ? 'Open' : 'Closed' })))
+          : [card('', empty('app', 'No desktop app has connected', 'Create an app key, then enter it in the desktop app of this branch.', button('Create app key', async () => appKey(x), 'primary')))]),
+        card('App key', el('div', { className: 'pad row' }, el('p', { className: 'muted', textContent: 'The desktop app signs in with this key. It is shown only once, when it is created.' }),
+          el('div', { className: 'group' }, button('New app key…', async () => appKey(x)), button('Turn off…', async () => appKeyOff(x), 'ghost'))))) ];
+    });
+  },
+  backups(x) {
+    this.fetch(async () => {
+      const { files } = await api('app-files', { kind: 'backup', scope: x.key });
+      return () => [card('', files.length ? backupTable(files) : empty('db', 'No backups yet', 'Backups sent by the desktop app of this branch show here.'))];
+    });
+  },
+  logs(x) {
+    this.fetch(async () => {
+      const { files } = await api('app-files', { kind: 'log', scope: x.key });
+      return () => [card('', files.length ? table([th('Log'), th('PC'), th('Size'), th('Date'), th('', 'end')], files.map(f => el('tr', {},
+        td(el('strong', { textContent: f.name })), td(f.pc), td(size(f.size)), td(when(f.date)), el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
+        : empty('logs', 'No logs yet', 'Logs sent by the desktop app of this branch show here.'), files.length ? el('a', { className: 'btn ghost sm', href: `#/logs/${x.key}`, textContent: 'Open in log viewer' }) : null)];
+    });
+  },
+  settings(x) {
+    const line = (title, text, control) => el('div', {}, el('div', {}, el('h3', { textContent: title }), el('p', { textContent: text })), el('div', { className: 'controls' }, control));
+    this.body.replaceChildren(el('div', { className: 'stack' },
+      el('div', { className: 'card settings' },
+        line('Branch details', detailLine(x.b) || 'No contact details saved. The branch email receives replies to its emails.', el('div', {}, button('Edit details…', async () => editDetails(`Details of ${x.label}`, x.b, idsOf(x))))),
+        line('Name', x.b.name, el('div', {}, button('Rename…', async () => nameForm('Rename branch', x.b.name, 'Save', v => api('rename', { ...idsOf(x), ...v }))))),
+        line('Branch key', 'Connects the laptop of this branch. A new key disconnects it until the key is entered again.', el('div', {}, button('New branch key…', async () => rotateKey(x))))),
+      el('div', { className: 'card settings danger' }, line('Delete branch', 'Removes its devices, records, backups and logs. This cannot be undone.', el('div', {}, button('Delete branch…', async () => deleteBranch(x), 'danger'))))));
+  },
+};
+const backupTable = (files, names) => table([th('File'), names ? th('Branch') : th('PC'), th('Size'), th('Received'), th('', 'end')], files.map(f => el('tr', {},
+  td(el('strong', { textContent: f.name })), td(names ? names[f.scope] || f.scope : f.pc, names ? el('small', { textContent: f.pc }) : null), td(size(f.size)), td(when(f.date)),
+  el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))));
 
 const OTHER_FILES = {
   mount(root) {
@@ -376,7 +519,7 @@ const OTHER_FILES = {
       } finally { progress.textContent = ''; }
     });
     root.replaceChildren(el('div', { className: 'stack' },
-      el('div', { className: 'card pad stack' }, zone, progress),
+      zone, progress,
       el('div', { className: 'card' }, list)));
     run(load);
   },
@@ -463,51 +606,29 @@ const FILES = {
 // The server sends times as epoch seconds; they are shown in the browser's own time zone.
 const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const hours = s => s < 60 ? '0 min' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
-async function appFiles(x, kind) {
-  const { files } = await api('app-files', { scope: x.key, kind });
-  show('drawer', head(kind === 'backup' ? 'SQL backups' : 'Log files', x.label), el('div', { className: 'd-body' },
-    files.length ? el('div', {}, ...files.map(f => el('div', { className: 'item' }, el('div', {}, f.name, el('small', { textContent: `${when(f.date)} · ${size(f.size)} · ${f.pc}` })),
-      el('div', { className: 'group' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
-      : el('p', { className: 'muted', textContent: 'Nothing received yet.' })),
-    el('div', { className: 'd-foot' }, el('button', { type: 'button', className: 'btn primary', textContent: 'Close', onclick: close })));
-}
 const appKey = x => ask('Create an app key?', 'The desktop app of this branch uses it. If the branch already has one, the old key stops working.', 'Create key', async () => {
   const { key } = await api('app-key', idsOf(x));
   show('', head('App key', x.label), el('div', { className: 'd-body' }, el('p', { className: 'muted', textContent: 'Copy it now and put it in the desktop app of this branch. It is shown only once.' }), el('code', { className: 'key', textContent: key })),
     el('div', { className: 'd-foot' }, el('button', { type: 'button', className: 'btn', textContent: 'Copy key', onclick: () => copy(key) }), el('button', { type: 'button', className: 'btn primary', textContent: 'Done', onclick: close })));
   return false;
 });
-const APPS = {
-  title: 'Apps', sub: 'Your desktop middleware: is it open, how much it is used, and the backups and logs it sends.',
+const BACKUPS = {
+  title: 'Backups', sub: 'SQL Server backups sent by the desktop apps. The newest 14 of each PC are kept.',
   actions: () => [],
   mount(root) {
-    this.apps = []; this.results = el('div');
-    root.replaceChildren(el('div', { className: 'card' }, this.results));
-    clearInterval(this.timer);
-    this.timer = setInterval(() => { if (current()[0] !== 'apps') clearInterval(this.timer); else if (!document.querySelector('.menu[open]')) this.update(); }, 10000);
+    this.only = ''; this.results = el('div');
+    const branch = select('branch', { '': 'All branches', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) }, '', { ariaLabel: 'Branch', onchange: () => { this.only = branch.value; this.load(); } });
+    root.replaceChildren(el('div', { className: 'card' }, el('div', { className: 'toolbar' }, branch), pending(this.results)));
+    this.load();
   },
-  update() { run0(async () => { const [a, v] = await Promise.all([api('apps'), api('versions')]); this.apps = a.apps; this.latest = v.versions[0]?.version; this.draw(); }); },
-  // "v2.1.0" and "2.1" are the same release.
-  release(version) {
-    if (!this.latest || !version) return null;
-    const plain = v => v.trim().replace(/^v/i, '').replace(/(\.0)+$/, '');
-    const same = plain(version) === plain(this.latest);
-    return el('span', { className: `badge ${same ? 'on' : 'warn'}`, textContent: same ? 'Latest' : `Latest is ${this.latest}` });
-  },
-  draw() {
-    const rows = allBranches().flatMap(x => {
-      const found = this.apps.filter(a => `${a.gym}/${a.branch}` === x.key);
-      return (found.length ? found : [null]).map(a => el('tr', {},
-        td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.g.name })),
-        td(a ? el('span', { className: `badge ${a.open ? 'on' : 'off'}`, textContent: a.open ? 'Open' : 'Closed' }) : el('span', { className: 'muted', textContent: 'Not connected yet' })),
-        td(a?.pc || '—'), td(a?.version || '—', el('br'), a ? this.release(a.version) : null),
-        el('td', { textContent: when(a?.lastOpened) }), el('td', { textContent: when(a?.lastSeen) }),
-        td(a ? hours(a.today) : '—', a ? el('small', { textContent: `${hours(a.month)} in 30 days` }) : null),
-        el('td', { className: 'end' }, button('Backups', () => appFiles(x, 'backup'), 'sm'), el('a', { className: 'btn sm', href: `#/logs/${x.key}`, textContent: 'Logs' }), menu(`App key of ${x.label}`, [['New app key', async () => appKey(x)], ['Turn off app key', async () => ask('Turn off the app key?', 'The desktop app of this branch stops connecting until you give it a new key. Do this if the key may have been copied.', 'Turn off', () => api('app-key-off', idsOf(x))), 'red']]))));
+  load() {
+    run0(async () => {
+      const { files } = await api('app-files', this.only ? { kind: 'backup', scope: this.only } : { kind: 'backup' });
+      const names = Object.fromEntries(allBranches().map(x => [x.key, x.label]));
+      this.results.replaceChildren(files.length ? backupTable(files, names) : empty('db', 'No backups yet', 'Backups sent by the desktop app show here.'));
     });
-    this.results.replaceChildren(rows.length ? table([th('Branch'), th('App'), th('PC'), th('Version'), th('Last opened'), th('Last seen'), th('Used today'), th('', 'end')], rows)
-      : empty('branch', 'No branches yet', 'Add a branch first, then create its app key here.'));
   },
+  update() {},
 };
 
 const LOGS = {
@@ -577,7 +698,7 @@ const LOGS = {
 const EMAIL = {
   title: 'Email', sub: 'Your desktop app sends email through this server, so the Resend key stays here.',
   actions: () => [el('a', { className: 'btn', href: '#/api' }, 'How to call it')],
-  mount(root) {
+  mount(root, arg) {
     const key = input('key', '', { type: 'password', autocomplete: 'new-password', maxLength: 200, placeholder: 're_...' });
     const sender = input('from', '', { maxLength: 200, placeholder: 'Fit Zone <noreply@yourdomain.com>' });
     const limit = input('dailyLimit', '200', { type: 'number', min: 1, max: 10000 });
@@ -605,14 +726,24 @@ const EMAIL = {
         td(when(e.time)), td(names[e.scope] || e.scope, el('small', { textContent: e.from })), td(e.to), td(e.subject), td(el('span', { className: `badge ${e.ok ? 'on' : 'bad'}`, textContent: e.ok ? 'Sent' : 'Failed' }), e.error ? el('small', { textContent: e.error }) : null))))
         : empty('mail', 'Nothing sent yet', 'Emails from the last 30 days show here.'));
     };
-    root.replaceChildren(el('div', { className: 'stack' },
-      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Resend account' }), remove),
-        el('div', { className: 'pad stack' }, field('API key', key), saved, field('Default sender (an address on a domain you verified in Resend)', sender), field('Emails per branch per day', limit),
-          el('div', { className: 'group' }, button('Save', async () => { await api('email-save', { key: key.value, from: sender.value, dailyLimit: limit.value }); key.value = ''; toast('Email settings saved.'); await this.load(); }, 'primary sm'),
-            el('div', { className: 'short' }, test), el('div', { className: 'short' }, testAs), button('Send test', async () => { try { await api('email-test', { to: test.value, gym: testAs.value }); toast('Test email sent.'); } finally { await this.load(); } }, 'sm')))),
-      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Sender for each gym and branch' })),
-        el('p', { className: 'pad muted', textContent: "An email goes out with the branch's sender, else its gym's. Leave both empty to use the gym's name with the default address. Resend only sends from domains you verified there; put a Gmail or other address under Details in Gyms & branches, and replies go to it." }), perGym),
-      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Recent emails' })), this.sent)));
+    const row = (title, help, ...controls) => el('div', {}, el('div', {}, el('h3', { textContent: title }), help ? el('p', { textContent: help }) : null), el('div', { className: 'controls' }, ...controls));
+    const panels = {
+      Account: el('div', { className: 'card settings' },
+        row('API key', 'From your Resend dashboard. It is stored encrypted and never shown again.', key, el('div', { className: 'group' }, saved, remove)),
+        row('Default sender', 'An address on a domain you verified in Resend.', sender),
+        row('Daily limit', 'Emails each branch may send per day.', el('div', { className: 'short' }, limit),
+          el('div', {}, button('Save settings', async () => { await api('email-save', { key: key.value, from: sender.value, dailyLimit: limit.value }); key.value = ''; toast('Email settings saved.'); await this.load(); }, 'primary'))),
+        row('Send a test', 'Checks that the key and the sender work.', el('div', { className: 'group' }, el('div', { className: 'short' }, test), el('div', { className: 'short' }, testAs),
+          button('Send test', async () => { try { await api('email-test', { to: test.value, gym: testAs.value }); toast('Test email sent.'); } finally { await this.load(); } })))),
+      Senders: el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('div', {}, el('h2', { textContent: 'Sender for each gym and branch' }),
+        el('small', { textContent: "The branch's sender is used, else the gym's, else the gym's name with the default address. For a Gmail or other address, add it under Gym or Branch details: replies go there." }))), perGym),
+      History: el('div', { className: 'card' }, this.sent),
+    };
+    const names = ['account', 'senders', 'templates', 'history'], here = names.includes(arg) ? arg : 'account';
+    const body = el('div');
+    if (here === 'templates') TEMPLATES.mount(body);
+    else body.append(panels[{ account: 'Account', senders: 'Senders', history: 'History' }[here]]);
+    root.replaceChildren(el('div', { className: 'stack' }, tabBar(names.map(n => [n[0].toUpperCase() + n.slice(1), `#/email/${n}`, n === here])), body));
     run0(this.load);
   },
   update() {},
@@ -625,7 +756,7 @@ const answer = data => JSON.stringify({ success: true, data, time: 1798621200 },
 const grid = (heads, rows) => table(heads.map(h => th(h)), rows.map(cells => el('tr', {}, ...cells.map((c, i) => i ? td(c) : td(el('code', { textContent: c }))))));
 const APIDOCS = {
   title: 'API docs', sub: 'What the desktop middleware calls to report that it is open and to send backups, logs and email.',
-  actions: () => [el('a', { className: 'btn', href: '#/apps', textContent: 'Create an app key' })],
+  actions: () => [el('a', { className: 'btn', href: '#/branches', textContent: 'Create an app key' })],
   mount(root) {
     const base = location.origin;
     const card = (title, ...body) => el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', {}, ...[].concat(title))), el('div', { className: 'body' }, ...body));
@@ -637,9 +768,9 @@ const APIDOCS = {
       text('The request body is the file itself (not a form). Send it gzipped to save upload time.'),
       sub('Example'), snippet(`curl -X POST "${base}${path}?name=${example}&pc=FRONT-DESK" \\\n  -H "Authorization: Bearer YOUR_APP_KEY" \\\n  --data-binary @${example}`),
       sub('Response 200'), snippet(answer({ name: example, pc: 'FRONT-DESK', size: 48213 })), text(kept));
-    root.replaceChildren(el('div', { className: 'stack doc' },
+    const sections = el('div', { className: 'stack doc' },
       card('Basics', grid(['Item', 'Value'], [['Base URL', base], ['Method', 'POST for every endpoint'], ['Sign in', 'The app key gets a token at /api/v1/token; every other request uses the token'], ['Times', 'Epoch seconds (UTC)'], ['Length', 'Content-Length is required. Chunked uploads are not accepted.']]),
-        text('Each branch has its own app key. Create it under Apps, from the menu at the end of the row. It is shown only once, and creating a new one stops the old one. Store it encrypted (MiddlewareClient.SaveKey does that), never in source code, and always use https. If it may have been copied, turn it off or create a new one.'),
+        text('Each branch has its own app key. Create it on the page of the branch, under Desktop app. It is shown only once, and creating a new one stops the old one. Store it encrypted (MiddlewareClient.SaveKey does that), never in source code, and always use https. If it may have been copied, turn it off or create a new one.'),
         grid(['Limit per branch', 'Value'], [['Computers', '10'], ['Backups in 24 hours', '30'], ['Log files in 24 hours', '200'], ['Data in 24 hours', '5 GB'], ['Emails a day', 'As set under Email']])),
       card(endpoint('/api/v1/token'), text('Exchanges the app key for a JWT (HS256) that works for one hour. Get a new one shortly before it expires. Replacing or turning off the app key stops its tokens at once.'),
         sub('Example'), snippet(`curl -X POST "${base}/api/v1/token" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Length: 0"`),
@@ -649,9 +780,9 @@ const APIDOCS = {
         grid(['Field', 'Type', 'Meaning'], [['event', 'text, required', 'opened, running or closed'], ['pc', 'text', 'Computer name'], ['version', 'text', 'Version from your installer, up to 30 characters'], ['utcOffset', 'number', 'Minutes ahead of UTC (Pakistan: 300). Used to count usage per local day.']]),
         sub('Example'), snippet(`curl -X POST "${base}/api/v1/ping" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"pc":"FRONT-DESK","version":"2.1","event":"opened","utcOffset":300}'`),
         sub('Response 200'), snippet(answer({ pc: 'FRONT-DESK', event: 'opened' }))),
-      fileCard('/api/v1/backups', 'Sends a SQL Server backup. It is stored encrypted and can be downloaded from the Apps page.', 'gym.bak.gz', 'The newest 14 backups are kept for each PC.'),
+      fileCard('/api/v1/backups', 'Sends a SQL Server backup. It is stored encrypted and can be downloaded from the Backups page.', 'gym.bak.gz', 'The newest 14 backups are kept for each PC.'),
       fileCard('/api/v1/logs', 'Sends a log file. It is stored encrypted and shows under Logs.', 'app.log.gz', 'For each PC the last 7 days that have logs are kept. Add &date= with the time of the log in epoch seconds; without it the time of arrival counts.'),
-      card(endpoint('/api/v1/templates'), text('Lists the email templates made under Email templates, with the values each one needs. The body is empty.'),
+      card(endpoint('/api/v1/templates'), text('Lists the email templates made under Email, Templates, with the values each one needs. The body is empty.'),
         sub('Response 200'), snippet(answer({ templates: [{ id: 'fee-reminder', name: 'Fee reminder', fields: ['name', 'amount', 'date'], attachments: false }] }))),
       card(endpoint('/api/v1/email'), text('Sends one of your templates. The app cannot write its own subject or message. The server chooses the sender from the branch of the app key (the branch sender, else the gym sender, as set under Email). Without replyTo, replies go to the email saved in the branch details, else the gym details.'),
         grid(['Field', 'Type', 'Meaning'], [['to', 'text or list, required', 'Recipients. At most 50 with cc and bcc together.'], ['template', 'text, required', 'The template name in the app, such as fee-reminder.'], ['data', 'object', 'A value for every field of the template, up to 500 characters each.'],
@@ -667,7 +798,10 @@ const APIDOCS = {
       card('Errors', text('Use error.code in your program; error.message is for people.'),
         grid(['Status', 'error.code', 'Meaning'], [['400', 'bad_request', 'Something in the request is wrong, for example an unknown event.'], ['401', 'unauthorized', 'Wrong app key, or a missing, wrong or expired token.'], ['404', 'not_found', 'Unknown endpoint.'], ['405', 'method_not_allowed', 'Not a POST.'], ['413', 'too_large', 'Empty or too large: ping 4000 bytes, files 500 MB unless the server is set otherwise.'], ['429', 'limit_reached', 'A limit of the branch is reached. Try again later.'], ['500', 'server_error', 'Something went wrong on the server.'], ['502', 'email_failed', 'Resend refused the email or could not be reached.'], ['503', 'unavailable', 'The database is not available, or email is not set up.']])),
       card('.NET Framework 4.8 client', text('client/dotnet/MiddlewareClient.cs in the repository does all of this, and keeps files that could not be sent until the internet is back. Add it to your project with references to System.Net.Http and System.Security.'),
-        snippet(`// once, when the key is typed in (stored encrypted):  MiddlewareClient.SaveKey(textBoxKey.Text);\nstring version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", MiddlewareClient.LoadKey(), version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");\nawait client.SendLogsAsync(Directory.GetFiles(@"C:\\YourApp\\logs", "*.log"));   // many at once`))));
+        snippet(`// once, when the key is typed in (stored encrypted):  MiddlewareClient.SaveKey(textBoxKey.Text);\nstring version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", MiddlewareClient.LoadKey(), version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");\nawait client.SendLogsAsync(Directory.GetFiles(@"C:\\YourApp\\logs", "*.log"));   // many at once`)));
+    const contents = el('nav', { className: 'toc', ariaLabel: 'On this page' }, el('span', { textContent: 'On this page' }), ...[...sections.children].map(section =>
+      el('button', { type: 'button', textContent: section.querySelector('h2 .mono')?.textContent || section.querySelector('h2').textContent, onclick: () => section.scrollIntoView({ behavior: 'smooth' }) })));
+    root.replaceChildren(el('div', { className: 'docs' }, sections, contents));
   },
   update() {},
 };
@@ -732,7 +866,7 @@ function templateForm(t = {}, done) {
   const subject = input('subject', t.subject || '', { required: true, maxLength: 200, placeholder: 'Your {{gym}} fee is due' });
   const message = el('textarea', { name: 'body', required: true, value: t.body || '', placeholder: 'Dear {{name}},\n\nYour fee of {{amount}} is due.' });
   const attach = el('input', { type: 'checkbox', name: 'attachments', checked: !!t.attachments });
-  const preview = el('iframe', { className: 'preview', title: 'Preview' });
+  const preview = el('iframe', { className: 'mail-preview', title: 'Preview' });
   preview.setAttribute('sandbox', '');     // nothing in a template can run here
   const draw = () => {
     let text = message.value;
@@ -750,10 +884,8 @@ function templateForm(t = {}, done) {
     field('Preview', preview)], 'Save template', async v => { await api('template-save', { ...v, id: t.id }); toast('Template saved.'); await done(); }, { cls: 'wide' });
 }
 const TEMPLATES = {
-  title: 'Email templates', sub: 'Your desktop app can only send these emails.',
-  actions: () => [button('New template', async () => templateForm({}, () => TEMPLATES.load()), 'primary', 'plus')],
   mount(root) {
-    const list = el('div', { className: 'card' });
+    const list = el('div');
     this.load = async () => {
       const { templates } = await api('templates');
       const test = t => dialog(`Send a test of ${t.name}`, [
@@ -770,20 +902,27 @@ const TEMPLATES = {
           await this.load();
         }, 'primary')));
     };
-    root.replaceChildren(list);
+    root.replaceChildren(card('Your app can only send these emails', pending(list), button('New template', async () => templateForm({}, this.load), 'primary sm', 'plus')));
     run0(this.load);
   },
-  update() {},
 };
 
-const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], apps: [APPS, 'app', 'Apps'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'], email: [EMAIL, 'mail', 'Email'], templates: [TEMPLATES, 'file', 'Email templates'], api: [APIDOCS, 'code', 'API docs'] };
-const MENU = [['Monitor', ['overview', 'apps', 'logs']], ['Manage', ['records', 'devices', 'branches']], ['Data', ['files']], ['Developer', ['email', 'templates', 'api']]];
-const current = () => { const [name, ...rest] = location.hash.replace(/^#\//, '').split('/'); return [name in PAGES ? name : 'overview', rest.join('/')]; };
+const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], branches: [BRANCHES, 'branch', 'Branches'], branch: [BRANCH, 'branch', 'Branch'], devices: [DEVICES, 'device', 'Devices'], records: [RECORDS, 'table', 'Records'], import: [IMPORT, 'upload', 'Import'],
+  backups: [BACKUPS, 'db', 'Backups'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], email: [EMAIL, 'mail', 'Email'], api: [APIDOCS, 'code', 'API docs'] };
+const MENU = [['', ['overview', 'branches', 'devices', 'records']], ['Data', ['backups', 'logs', 'files']], ['Developer', ['email', 'api']]];
+const PARENT = { branch: 'branches', import: 'records' };
+const current = () => {
+  let [name, ...rest] = location.hash.replace(/^#\//, '').split('/');
+  if (name === 'apps') name = 'branches';           // old addresses keep working
+  if (name === 'templates') [name, rest] = ['email', ['templates']];
+  return [name in PAGES ? name : 'overview', rest.join('/')];
+};
 function nav() {
-  const here = current()[0].replace('import', 'records'), counts = { records: allDevices().length, devices: allDevices().length, branches: allBranches().length };
-  const link = name => { const [, glyph, label] = PAGES[name]; return el('a', { className: 'nav', href: `#/${name}`, ariaCurrent: name === here ? 'page' : 'false' },
-    icon(glyph), label, loaded && counts[name] !== undefined ? el('em', { textContent: counts[name] }) : null); };
-  $('nav').replaceChildren(...MENU.flatMap(([title, names]) => [el('div', { className: 'group-label', textContent: title }), ...names.map(link)]));
+  const here = PARENT[current()[0]] || current()[0];
+  const offline = allBranches().filter(x => !x.b.online).length;
+  const item = name => { const [, glyph, label] = PAGES[name]; return el('a', { className: 'nav', href: `#/${name}`, ariaCurrent: name === here ? 'page' : 'false' },
+    icon(glyph), label, loaded && name === 'branches' && offline ? el('em', { className: 'alert', textContent: offline, title: `${offline} offline` }) : null); };
+  $('nav').replaceChildren(...MENU.flatMap(([title, names]) => [title ? el('div', { className: 'group-label', textContent: title }) : null, ...names.map(item)]).filter(Boolean));
 }
 function mount() {
   const [name, arg] = current();
@@ -791,22 +930,66 @@ function mount() {
   closeMenus();
   if ($('box').open) close();
   nav();
-  $('head').replaceChildren(el('div', {}, el('h1', { textContent: page.title }), el('p', { textContent: page.sub })), el('div', { className: 'group' }, ...page.actions()));
+  // Wide tables use the whole window; everything else keeps a comfortable width.
+  document.querySelector('main').classList.toggle('full', ['records', 'logs', 'import'].includes(name));
+  scrollTo(0, 0);
+  if (name !== 'branch') {
+    setCrumbs(...(PARENT[name] ? [[PAGES[PARENT[name]][2], `#/${PARENT[name]}`], [PAGES[name][2]]] : [[PAGES[name][2]]]));
+    setHead(page.title, page.sub, page.actions());
+  }
   $('view').replaceChildren();
   const root = el('div');
   $('view').append(root);
   page.root = root;
   if (page.mount) page.mount(root, arg);
-  page.update(root);
+  page.update?.(root);
 }
+
+// Ctrl+K: go anywhere, find any branch or device, or start a task.
+function commands() {
+  if ($('box').open) return $('box').className === 'palette' ? close() : undefined;
+  const go = hash => () => { location.hash = hash; };
+  const all = [
+    ...MENU.flatMap(([, names]) => names).map(n => ['Go to', PAGES[n][2], '', PAGES[n][1], go(`#/${n}`)]),
+    ...allBranches().map(x => ['Branch', x.label, x.b.online ? 'Online' : 'Offline', 'branch', go(branchHref(x))]),
+    ...allDevices().map(x => ['Device', `${x.d.id} · ${x.d.ip}`, x.label, 'device', () => run(() => viewDevice(x))]),
+    ['Action', 'Add record', '', 'plus', () => recordForm()], ['Action', 'Add gym', '', 'plus', () => addGym()], ['Action', 'Import records', '', 'upload', go('#/import')],
+    ['Action', 'Switch light or dark', '', 'sun', () => toggleTheme()]];
+  const box = el('input', { type: 'search', placeholder: 'Search branches, devices, pages…', ariaLabel: 'Search', autocomplete: 'off' });
+  const list = el('div', { className: 'results', role: 'listbox' });
+  let shownItems = [], at = 0;
+  const run_ = item => { close(); item[4](); };
+  const mark = () => [...list.querySelectorAll('button')].forEach((b, i) => { b.ariaSelected = String(i === at); if (i === at) b.scrollIntoView({ block: 'nearest' }); });
+  const draw = () => {
+    const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shownItems = all.filter(([kind, label, hint]) => words.every(w => `${kind} ${label} ${hint}`.toLowerCase().includes(w))).slice(0, 40);
+    at = 0;
+    let last = '';
+    list.replaceChildren(...(shownItems.length ? shownItems.flatMap((item, i) => {
+      const [kind, label, hint, glyph] = item, head = kind !== last ? el('span', { textContent: last = kind }) : null;
+      return [head, el('button', { type: 'button', role: 'option', onclick: () => run_(item), onmousemove: () => { at = i; mark(); } }, icon(glyph), el('b', { textContent: label }), el('small', { textContent: hint }))].filter(Boolean);
+    }) : [el('p', { className: 'muted pad', textContent: 'Nothing found.' })]));
+    mark();
+  };
+  box.oninput = draw;
+  box.onkeydown = e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + shownItems.length) % Math.max(1, shownItems.length); mark(); }
+    if (e.key === 'Enter' && shownItems[at]) { e.preventDefault(); run_(shownItems[at]); }
+  };
+  show('palette', box, list);
+  draw();
+  box.focus();
+}
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && loaded) { e.preventDefault(); commands(); } });
 function update() {
   const devices = allDevices();
   for (const [list, k] of [['locations', 'location'], ['departments', 'department']])
     $(list).replaceChildren(...[...new Set(devices.map(x => x.d[k]).filter(Boolean))].map(value => el('option', { value })));
   nav();
-  page.update(page.root);
+  page.update?.(page.root);
 }
 async function refresh() {
+  if (loaded && document.hidden) return;
   try {
     const r = await fetch('/_pb/api/state');
     if (r.status === 401) return location.reload();
@@ -818,15 +1001,21 @@ async function refresh() {
   if (key !== shown) { shown = key; update(); }
 }
 setInterval(() => {
-  if (!loaded) return;
+  if (!loaded || document.hidden) return;
   const [name] = current();
   if (name === 'logs') LOGS.update();
   else if (name === 'overview') OVERVIEW.load();
+  else if (name === 'branches') BRANCHES.load();
+  else if (name === 'backups') BACKUPS.load();
+  else if (name === 'branch' && BRANCH.tab === 'app' && !document.querySelector('.menu[open]')) BRANCH.update();
 }, 30000);
 const theme = t => { document.documentElement.dataset.theme = t; };
 theme(localStorage.getItem('theme') || 'light');
-$('foot').replaceChildren(
-  el('button', { type: 'button', className: 'nav', onclick: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('theme', t); theme(t); } }, icon('sun'), 'Light / dark'),
-  el('a', { className: 'nav', href: '/_pb/logout' }, icon('out'), 'Sign out'));
+function toggleTheme() { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('theme', t); theme(t); }
+$('foot').replaceChildren(el('a', { className: 'nav', href: '/_pb/logout' }, icon('out'), 'Sign out'));
+$('tools').replaceChildren(
+  el('button', { type: 'button', className: 'finder', onclick: () => commands() }, icon('search'), el('span', { textContent: 'Search' }), el('kbd', { textContent: 'Ctrl K' })),
+  el('button', { type: 'button', className: 'btn ghost icon', title: 'Light or dark', ariaLabel: 'Light or dark', onclick: toggleTheme }, icon('sun')));
 window.addEventListener('hashchange', () => { if (loaded) mount(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh(); setInterval(refresh, 3000);

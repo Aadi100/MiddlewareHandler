@@ -1,7 +1,7 @@
 # Desktop app client (.NET Framework 4.8)
 
 1. Add `MiddlewareClient.cs` to your project and add references to **System.Net.Http** and **System.Security**.
-2. In the dashboard open **Apps**, press **App key** for the branch and copy it.
+2. In the dashboard open the branch, then **Desktop app**, press **New app key** and copy it.
 3. Use it in your main form:
 
 ```csharp
@@ -39,7 +39,7 @@ await client.SendLogAsync(@"C:\YourApp\logs\app.log");
   give `NT Service\MSSQL$SQLEXPRESS` modify rights on it.
 - Files that cannot be sent wait in `%LocalAppData%\MiddlewareHandlerOutbox` and go out with a later ping.
 
-The **Apps** page compares this version with the newest one under **Setup files → Middleware versions**,
+The dashboard compares this version with the newest one under **Setup files → Middleware versions**,
 so enter the same numbers there as in your installer.
 
 ## Endpoints
@@ -60,7 +60,7 @@ Every answer is JSON: `{"success": true, "data": {...}, "time": 1798621200}`, or
 
 The server keeps the newest 14 backups per PC and for logs, the last 7 days that have any.
 
-Email can only use a template made on the dashboard (**Email templates**):
+Email can only use a template made on the dashboard (**Email, Templates**):
 
 ```csharp
 await client.SendEmailAsync("member@example.com", "fee-reminder", new Dictionary<string, string>
