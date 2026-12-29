@@ -101,6 +101,7 @@ td.notes{max-width:420px;white-space:pre-line;overflow-wrap:anywhere}
 textarea{width:100%;height:140px;padding:8px 10px;border:1px solid var(--strong);border-radius:4px;background:var(--bg);outline:0;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;resize:vertical}
 textarea.prose{height:90px;font:inherit;white-space:pre-wrap}
 .pad{padding:14px}
+.sub-row{display:inline-block;padding-left:18px;color:var(--muted)}
 
 .sheet{max-height:calc(100vh - 150px);overflow:auto}
 .sheet th{position:sticky;top:0;z-index:2}

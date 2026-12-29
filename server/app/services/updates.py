@@ -179,7 +179,7 @@ async def settings():
     doc = await db.settings.find_one({'_id': 'updates'}) or {}
     checked = doc.get('lastChecked')
     return {'changelogUrl': doc.get('changelogUrl', ''), 'downloadUrl': doc.get('downloadUrl', ''),
-            'lastChecked': checked.replace(tzinfo=datetime.timezone.utc).isoformat() if checked else None,
+            'lastChecked': int(checked.replace(tzinfo=datetime.timezone.utc).timestamp()) if checked else None,
             'message': doc.get('message', ''), 'ok': doc.get('ok', True), 'running': bool(_task and not _task.done())}
 
 
@@ -281,6 +281,6 @@ def start(wanted=''):
 
 async def daily():
     s = await settings()
-    due = not s['lastChecked'] or datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(s['lastChecked']) >= EVERY
+    due = not s['lastChecked'] or datetime.datetime.now(datetime.timezone.utc).timestamp() - s['lastChecked'] >= EVERY.total_seconds()
     if s['changelogUrl'] and due and not s['running']:
         start()

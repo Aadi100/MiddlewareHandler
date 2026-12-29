@@ -10,6 +10,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
@@ -23,6 +24,10 @@ namespace MiddlewareHandler
     public sealed class MiddlewareClient : IDisposable
     {
         private readonly HttpClient http;
+        private readonly string appKey;
+        private readonly SemaphoreSlim signing = new SemaphoreSlim(1, 1);
+        private string token;
+        private DateTime tokenUntil;
         private readonly string version;
         private readonly string outbox;
         private readonly SemaphoreSlim sending = new SemaphoreSlim(1, 1);
@@ -33,6 +38,7 @@ namespace MiddlewareHandler
 
         public MiddlewareClient(string serverUrl, string appKey, string appVersion)
         {
+            this.appKey = appKey;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var server = new Uri(serverUrl);
             // Over plain http anyone on the network could read the key. Only this computer itself is allowed, for testing.
@@ -40,7 +46,6 @@ namespace MiddlewareHandler
                 throw new ArgumentException("The server address must start with https://", "serverUrl");
             // Redirects are not followed, so the key and the files only go to the address given here.
             http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = server, Timeout = TimeSpan.FromMinutes(30) };
-            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", appKey);
             version = appVersion;
             outbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MiddlewareHandlerOutbox");
             Directory.CreateDirectory(outbox);
@@ -117,6 +122,48 @@ namespace MiddlewareHandler
             Task.Run(() => PingAsync("closed")).Wait(TimeSpan.FromSeconds(4));
         }
 
+        // The app key goes only to api/v1/token. Everything else carries the token it returns, which lasts an hour.
+        private async Task<string> TokenAsync()
+        {
+            await signing.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (token != null && DateTime.UtcNow < tokenUntil) return token;
+                using (var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/token") { Content = new StringContent("") })
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", appKey);
+                    using (var response = await http.SendAsync(request).ConfigureAwait(false))
+                    {
+                        if (!response.IsSuccessStatusCode) throw new InvalidOperationException(await Refusal("Sign in", response).ConfigureAwait(false));
+                        string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        token = Regex.Match(json, "\"token\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+                        int seconds = int.Parse(Regex.Match(json, "\"expiresIn\"\\s*:\\s*(\\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+                        tokenUntil = DateTime.UtcNow.AddSeconds(seconds - 300);     // renewed a little early
+                        return token;
+                    }
+                }
+            }
+            finally { signing.Release(); }
+        }
+
+        // "Ping refused (401): Missing, wrong or expired token." from the server's error body.
+        private static async Task<string> Refusal(string what, HttpResponseMessage response)
+        {
+            string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            Match message = Regex.Match(body, "\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            return what + " refused (" + (int)response.StatusCode + ")" + (message.Success ? ": " + Regex.Unescape(message.Groups[1].Value) : "");
+        }
+
+        private async Task<HttpResponseMessage> PostAsync(string url, HttpContent content)
+        {
+            string current = await TokenAsync().ConfigureAwait(false);
+            var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current);
+            HttpResponseMessage response = await http.SendAsync(request).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.Unauthorized) token = null;       // sign in again next time
+            return response;
+        }
+
         public async Task<bool> PingAsync(string state)
         {
             try
@@ -125,9 +172,9 @@ namespace MiddlewareHandler
                     + ",\"event\":" + Quote(state) + ",\"utcOffset\":"
                     + ((int)TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalMinutes).ToString(CultureInfo.InvariantCulture) + "}";
                 using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
-                using (var response = await http.PostAsync("api/v1/ping", content).ConfigureAwait(false))
+                using (var response = await PostAsync("api/v1/ping", content).ConfigureAwait(false))
                 {
-                    if (!response.IsSuccessStatusCode) LastError = "Ping refused: " + (int)response.StatusCode;
+                    if (!response.IsSuccessStatusCode) LastError = await Refusal("Ping", response).ConfigureAwait(false);
                     return response.IsSuccessStatusCode;
                 }
             }
@@ -183,10 +230,10 @@ namespace MiddlewareHandler
             {
                 string json = "{\"to\":" + Quote(to) + ",\"subject\":" + Quote(subject) + ",\"html\":" + Quote(html) + "}";
                 using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
-                using (var response = await http.PostAsync("api/v1/email", content).ConfigureAwait(false))
+                using (var response = await PostAsync("api/v1/email", content).ConfigureAwait(false))
                 {
                     if (response.IsSuccessStatusCode) return true;
-                    LastError = "Email refused: " + await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    LastError = await Refusal("Email", response).ConfigureAwait(false);
                     return false;
                 }
             }
@@ -209,11 +256,11 @@ namespace MiddlewareHandler
                             + "&pc=" + Uri.EscapeDataString(Environment.MachineName);
                         using (var stream = File.OpenRead(file))
                         using (var content = new StreamContent(stream))
-                        using (var response = await http.PostAsync(url, content).ConfigureAwait(false))
+                        using (var response = await PostAsync(url, content).ConfigureAwait(false))
                         {
                             if (!response.IsSuccessStatusCode)
                             {
-                                LastError = "Upload refused: " + (int)response.StatusCode;
+                                LastError = await Refusal("Upload", response).ConfigureAwait(false);
                                 return false;
                             }
                         }

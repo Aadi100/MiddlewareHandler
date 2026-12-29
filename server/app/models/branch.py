@@ -6,7 +6,7 @@ from pymongo.errors import DuplicateKeyError
 from ..database import db
 from ..services import vault
 from . import record
-from .validators import NAME, NUMBER, SUBNET, display_name, slug
+from .validators import NAME, NUMBER, SUBNET, details, display_name, slug
 
 
 def _id(g, b):
@@ -52,8 +52,9 @@ async def remove_app_key(g, b):
     await _update(g, b, {'$unset': {'appkeyhash': ''}})
 
 
-async def create(g, name):
+async def create(g, name, data=None):
     """Returns the branch key. Only its hash is stored."""
+    extra = details(data or {})
     name = display_name(name)
     b = slug(name)
     if not b:
@@ -61,7 +62,7 @@ async def create(g, name):
     key = secrets.token_urlsafe(24)
     try:
         await db.branches.insert_one({'_id': _id(g, b), 'gym': g, 'branch': b, 'name': name, 'keyhash': _hash(key),
-                                      'subnet': '', 'numbers': [], 'devices': {}, 'created': time.time()})
+                                      'subnet': '', 'numbers': [], 'devices': {}, **extra, 'created': time.time()})
     except DuplicateKeyError:
         raise ValueError('That branch already exists.')
     return key
@@ -76,6 +77,11 @@ async def rename(g, b, name):
     if not name:
         raise ValueError('Enter a name.')
     await _update(g, b, {'$set': {'name': name}})
+
+
+async def set_details(g, b, data):
+    if extra := details(data):
+        await _update(g, b, {'$set': extra})
 
 
 async def new_key(g, b):

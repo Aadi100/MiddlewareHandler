@@ -44,7 +44,11 @@ so enter the same numbers there as in your installer.
 
 ## Endpoints
 
-All need `Authorization: Bearer <app key>`.
+`POST /api/v1/token` with `Authorization: Bearer <app key>` returns a JWT that lasts an hour; all other requests
+send `Authorization: Bearer <token>`. Times are epoch seconds. The C# class does this for you.
+
+Every answer is JSON: `{"success": true, "data": {...}, "time": 1798621200}`, or on failure
+`{"success": false, "error": {"code": "unauthorized", "message": "..."}, "time": 1798621200}`.
 
 | Request | Body |
 |---|---|

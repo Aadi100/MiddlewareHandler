@@ -14,3 +14,16 @@ def slug(text):
 
 def display_name(value):
     return str(value or '').strip()[:60]
+
+
+# The contact details kept for a gym and for each of its branches: name and longest length.
+DETAILS = {'contact': 60, 'email': 120, 'phone': 30, 'city': 60, 'address': 200}
+EMAIL = re.compile(r'[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+')
+
+
+def details(data):
+    """The fields that were sent, cleaned. A field that is not sent keeps its saved value."""
+    found = {k: ' '.join(str(data[k] or '').split())[:n] for k, n in DETAILS.items() if k in data}
+    if found.get('email') and not EMAIL.fullmatch(found['email']):
+        raise ValueError(f'Not an email address: {found["email"]}')
+    return found

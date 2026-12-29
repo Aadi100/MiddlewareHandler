@@ -195,8 +195,14 @@ function dropZone(title, hint, accept, multiple, onFiles) {
 }
 
 // ---------- pages ----------
-const addGym = () => nameForm('New gym', '', 'Add gym', v => api('gym', v));
-const addBranch = g => nameForm(`New branch in ${g.name}`, '', 'Add branch', async v => { showKey((await api('branch', { gym: g.id, ...v })).key, `${g.name} / ${v.name}`); return false; });
+// Contact details of a gym or a branch.
+const DETAILS = [['contact', 'Contact person', 60], ['phone', 'Phone', 30], ['email', 'Email', 120, 'email'], ['city', 'City', 60], ['address', 'Address', 200]];
+const detailFields = (of = {}) => DETAILS.map(([name, label, maxLength, type]) => field(label, input(name, of[name] || '', { maxLength, type: type || 'text', autocomplete: 'off' }), name === 'address' ? '' : 'half'));
+const nameField = (value = '') => field('Name', input('name', value, { required: true, maxLength: 60 }));
+const detailLine = of => DETAILS.map(([name]) => of[name]).filter(Boolean).join(' · ');
+const addGym = () => dialog('New gym', [nameField(), ...detailFields()], 'Add gym', v => api('gym', v));
+const addBranch = g => dialog(`New branch in ${g.name}`, [nameField(), ...detailFields()], 'Add branch', async v => { showKey((await api('branch', { gym: g.id, ...v })).key, `${g.name} / ${v.name}`); return false; });
+const editDetails = (title, of, ids) => dialog(title, detailFields(of), 'Save details', v => api('details', { ...ids, ...v }), { sub: 'Replies to emails from this gym or branch go to its email.' });
 
 const OVERVIEW = {
   title: 'Overview', sub: 'What is connected right now.',
@@ -319,14 +325,14 @@ function branchRow(x) {
   const scan = button('Scan', () => scanBranch(x), 'sm');
   scan.disabled = !x.b.online;
   return el('tr', {},
-    td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.b.subnet ? `Network ${x.b.subnet}.x` : 'Laptop has not connected yet' })),
+    td(el('strong', { textContent: x.b.name }), el('small', { textContent: x.b.subnet ? `Network ${x.b.subnet}.x` : 'Laptop has not connected yet' }), detailLine(x.b) ? el('small', { textContent: detailLine(x.b) }) : null),
     td(statusBadge(x.b.online)),
     el('td', { textContent: x.b.devices.length }),
     el('td', { className: 'mono' }, x.b.subnet ? `/${x.key}/67` : '—', x.b.subnet ? el('small', { textContent: `opens ${x.b.subnet}.67` }) : null),
     el('td', { className: 'end' }, scan, button('Add device', async () => deviceForm(x), 'sm'),
       menu(`Actions for ${x.label}`, [
         ['View devices', () => { Object.assign(filters, { q: x.b.name, gym: x.g.id, status: '', method: '', type: '', page: 1 }); location.hash = '#/devices'; }],
-        ['Setup files', () => { location.hash = `#/files/${x.key}`; }],
+        ['Branch details', async () => editDetails(`Details of ${x.label}`, x.b, idsOf(x))],
         ['Rename branch', async () => nameForm('Rename branch', x.b.name, 'Save', v => api('rename', { ...idsOf(x), ...v }))],
         ['New branch key', async () => ask('Create a new key?', 'The old key stops working. The branch laptop stays offline until you enter the new one.', 'Create new key', async () => { showKey((await api('key', idsOf(x))).key, x.label); return false; })],
         ['Delete branch', async () => ask(`Delete ${x.b.name}?`, 'The branch, its devices, records and files are removed.', 'Delete branch', () => api('remove', idsOf(x))), 'red']])));
@@ -339,24 +345,22 @@ const BRANCHES = {
     root.replaceChildren(el('div', { className: 'stack' }, ...data.gyms.map(g => el('div', { className: 'card' },
       el('div', { className: 'card-head' }, el('h2', {}, g.name, el('span', { className: 'badge', textContent: `${g.branches.length} ${g.branches.length === 1 ? 'branch' : 'branches'}` })),
         el('div', { className: 'group' }, button('Add branch', async () => addBranch(g), 'sm', 'plus'), menu(`Actions for ${g.name}`, [
+          ['Gym details', async () => editDetails(`Details of ${g.name}`, g, { gym: g.id })],
           ['Rename gym', async () => nameForm('Rename gym', g.name, 'Save', v => api('rename', { gym: g.id, ...v }))],
           ['Delete gym', async () => ask(`Delete ${g.name}?`, 'The gym, its branches, devices, records and files are removed.', 'Delete gym', () => api('remove', { gym: g.id })), 'red']]))),
+      detailLine(g) ? el('p', { className: 'pad muted', textContent: detailLine(g) }) : null,
       g.branches.length ? table([th('Branch'), th('Status'), th('Devices'), th('Quick link'), th('', 'end')], g.branches.map(b => branchRow({ g, b, key: `${g.id}/${b.id}`, label: `${g.name} / ${b.name}` })))
         : empty('branch', 'No branches yet', 'Add a branch to get its key.')))));
   },
 };
 
 const OTHER_FILES = {
-  mount(root, scope) {
-    const scopes = { '': 'Shared (all branches)', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) };
-    let only = scope in scopes && scope ? scope : null;
-    const target = select('scope', scopes, only || '', { ariaLabel: 'Save uploads to' });
-    const filter = select('filter', { all: 'All files', ...scopes }, only ?? 'all', { ariaLabel: 'Show', onchange: () => { only = filter.value === 'all' ? null : filter.value; if (only !== null) target.value = only; run(load); } });
+  mount(root) {
     const list = el('div'), progress = el('span', { className: 'muted', role: 'status' });
     const load = async () => {
-      const { files } = await api('files', only === null ? {} : { scope: only });
-      list.replaceChildren(files.length ? table([th('File'), th('Belongs to'), th('Size'), th('Uploaded'), th('', 'end')], files.map(f => el('tr', {},
-        td(el('strong', { textContent: f.name })), el('td', { textContent: scopes[f.scope] || f.scope }), el('td', { textContent: size(f.size) }), el('td', { textContent: f.date }),
+      const { files } = await api('files');
+      list.replaceChildren(files.length ? table([th('File'), th('Size'), th('Uploaded'), th('', 'end')], files.map(f => el('tr', {},
+        td(el('strong', { textContent: f.name })), el('td', { textContent: size(f.size) }), el('td', { textContent: when(f.date) }),
         el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' }),
           button('Delete', async () => ask(`Delete ${f.name}?`, 'This cannot be undone.', 'Delete file', async () => { await api('file-delete', { id: f.id }); await load(); }), 'ghost sm')))))
         : empty('file', 'No files yet', 'Uploaded files appear here.'));
@@ -365,15 +369,15 @@ const OTHER_FILES = {
       try {
         for (const file of files) {
           progress.textContent = `Uploading ${file.name}…`;
-          await send(`/_pb/files?scope=${encodeURIComponent(target.value)}&name=${encodeURIComponent(file.name)}`, file);
+          await send(`/_pb/files?name=${encodeURIComponent(file.name)}`, file);
           await load();
         }
         toast(files.length === 1 ? 'File uploaded.' : `${files.length} files uploaded.`);
       } finally { progress.textContent = ''; }
     });
     root.replaceChildren(el('div', { className: 'stack' },
-      el('div', { className: 'card pad stack' }, field('Save uploads to', target), zone, progress),
-      el('div', { className: 'card' }, el('div', { className: 'toolbar' }, filter), list)));
+      el('div', { className: 'card pad stack' }, zone, progress),
+      el('div', { className: 'card' }, list)));
     run(load);
   },
 };
@@ -451,12 +455,13 @@ const FILES = {
     const other = !!arg, body = el('div');
     const tab = (href, label, here) => el('a', { href, textContent: label, ariaCurrent: here ? 'page' : 'false' });
     root.replaceChildren(el('div', { className: 'stack' }, el('div', { className: 'tabs' }, tab('#/files', 'Middleware versions', !other), tab('#/files/other', 'Other files', other)), body));
-    if (other) OTHER_FILES.mount(body, arg); else VERSIONS.mount(body);
+    if (other) OTHER_FILES.mount(body); else VERSIONS.mount(body);
   },
   update() {},
 };
 
-const when = iso => iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+// The server sends times as epoch seconds; they are shown in the browser's own time zone.
+const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const hours = s => s < 60 ? '0 min' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
 async function appFiles(x, kind) {
   const { files } = await api('app-files', { scope: x.key, kind });
@@ -587,10 +592,14 @@ const EMAIL = {
       if (!root.dataset.filled) { root.dataset.filled = '1'; sender.value = s.from; limit.value = s.dailyLimit; }
       saved.textContent = s.hasKey ? `A key ending in ${s.keyEnd} is saved. Leave the box empty to keep it.` : 'No key saved yet.';
       remove.hidden = !s.hasKey;
-      perGym.replaceChildren(s.gyms.length ? table([th('Gym'), th('Sends as'), th('', 'end')], s.gyms.map(g => {
-        const own = input('sender', g.sender, { maxLength: 200, placeholder: g.automatic || 'Save the default sender first', ariaLabel: `Sender for ${g.name}` });
-        return el('tr', {}, td(el('strong', { textContent: g.name })), td(own), el('td', { className: 'end' }, button('Save', async () => { await api('email-sender', { gym: g.id, from: own.value }); toast(`Sender for ${g.name} saved.`); await this.load(); }, 'sm')));
-      })) : empty('branch', 'No gyms yet', 'Each gym you add can have its own sender.'));
+      const senderRow = (label, of, ids, name) => {
+        const own = input('sender', of.sender, { maxLength: 200, placeholder: of.automatic || 'name@yourdomain.com', ariaLabel: `Sender for ${name}` });
+        return el('tr', {}, td(label), td(own), el('td', { className: 'end' }, button('Save', async () => { await api('email-sender', { ...ids, from: own.value }); toast(`Sender for ${name} saved.`); await this.load(); }, 'sm')));
+      };
+      perGym.replaceChildren(s.gyms.length ? table([th('Gym / branch'), th('Sends as'), th('', 'end')], s.gyms.flatMap(g => [
+        senderRow(el('strong', { textContent: g.name }), g, { gym: g.id }, g.name),
+        ...g.branches.map(b => senderRow(el('span', { className: 'sub-row', textContent: b.name }), b, { gym: g.id, branch: b.id }, `${g.name} / ${b.name}`))
+      ])) : empty('branch', 'No gyms yet', 'Each gym and branch you add can have its own sender.'));
       const names = { dashboard: 'Test from dashboard', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) };
       this.sent.replaceChildren(s.sent.length ? table([th('Sent'), th('Branch'), th('To'), th('Subject'), th('Result')], s.sent.map(e => el('tr', {},
         td(when(e.time)), td(names[e.scope] || e.scope, el('small', { textContent: e.from })), td(e.to), td(e.subject), td(el('span', { className: `badge ${e.ok ? 'on' : 'bad'}`, textContent: e.ok ? 'Sent' : 'Failed' }), e.error ? el('small', { textContent: e.error }) : null))))
@@ -601,8 +610,8 @@ const EMAIL = {
         el('div', { className: 'pad stack' }, field('API key', key), saved, field('Default sender (an address on a domain you verified in Resend)', sender), field('Emails per branch per day', limit),
           el('div', { className: 'group' }, button('Save', async () => { await api('email-save', { key: key.value, from: sender.value, dailyLimit: limit.value }); key.value = ''; toast('Email settings saved.'); await this.load(); }, 'primary sm'),
             el('div', { className: 'short' }, test), el('div', { className: 'short' }, testAs), button('Send test', async () => { try { await api('email-test', { to: test.value, gym: testAs.value }); toast('Test email sent.'); } finally { await this.load(); } }, 'sm')))),
-      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Sender for each gym' })),
-        el('p', { className: 'pad muted', textContent: "An email from a branch goes out with its gym's sender. Leave a box empty to use the gym's name with the default address." }), perGym),
+      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Sender for each gym and branch' })),
+        el('p', { className: 'pad muted', textContent: "An email goes out with the branch's sender, else its gym's. Leave both empty to use the gym's name with the default address. Resend only sends from domains you verified there; put a Gmail or other address under Details in Gyms & branches, and replies go to it." }), perGym),
       el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Recent emails' })), this.sent)));
     run0(this.load);
   },
@@ -611,6 +620,8 @@ const EMAIL = {
 
 // A dark block of code with a Copy button.
 const snippet = text => el('div', { className: 'snippet' }, el('button', { type: 'button', className: 'btn sm', textContent: 'Copy', onclick: () => copy(text) }), el('pre', { textContent: text }));
+// An example of the body every successful answer has.
+const answer = data => JSON.stringify({ success: true, data, time: 1798621200 }, null, 2);
 const grid = (heads, rows) => table(heads.map(h => th(h)), rows.map(cells => el('tr', {}, ...cells.map((c, i) => i ? td(c) : td(el('code', { textContent: c }))))));
 const APIDOCS = {
   title: 'API docs', sub: 'What the desktop middleware calls to report that it is open and to send backups, logs and email.',
@@ -625,26 +636,34 @@ const APIDOCS = {
       grid(['Query', 'Required', 'Meaning'], [['name', 'No', 'File name, up to 150 characters.'], ['pc', 'No', 'Computer name. Anything but letters, digits, - and _ becomes -. Up to 40 characters.']]),
       text('The request body is the file itself (not a form). Send it gzipped to save upload time.'),
       sub('Example'), snippet(`curl -X POST "${base}${path}?name=${example}&pc=FRONT-DESK" \\\n  -H "Authorization: Bearer YOUR_APP_KEY" \\\n  --data-binary @${example}`),
-      sub('Response 200'), snippet('{"ok": true}'), text(kept));
+      sub('Response 200'), snippet(answer({ name: example, pc: 'FRONT-DESK', size: 48213 })), text(kept));
     root.replaceChildren(el('div', { className: 'stack doc' },
-      card('Basics', grid(['Item', 'Value'], [['Base URL', base], ['Method', 'POST for every endpoint'], ['Header', 'Authorization: Bearer <app key of the branch>'], ['Length', 'Content-Length is required. Chunked uploads are not accepted.']]),
+      card('Basics', grid(['Item', 'Value'], [['Base URL', base], ['Method', 'POST for every endpoint'], ['Sign in', 'The app key gets a token at /api/v1/token; every other request uses the token'], ['Times', 'Epoch seconds (UTC)'], ['Length', 'Content-Length is required. Chunked uploads are not accepted.']]),
         text('Each branch has its own app key. Create it under Apps, from the menu at the end of the row. It is shown only once, and creating a new one stops the old one. Store it encrypted (MiddlewareClient.SaveKey does that), never in source code, and always use https. If it may have been copied, turn it off or create a new one.'),
         grid(['Limit per branch', 'Value'], [['Computers', '10'], ['Backups in 24 hours', '30'], ['Log files in 24 hours', '200'], ['Data in 24 hours', '5 GB'], ['Emails a day', 'As set under Email']])),
+      card(endpoint('/api/v1/token'), text('Exchanges the app key for a JWT (HS256) that works for one hour. Get a new one shortly before it expires. Replacing or turning off the app key stops its tokens at once.'),
+        sub('Example'), snippet(`curl -X POST "${base}/api/v1/token" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Length: 0"`),
+        sub('Response 200'), snippet(answer({ token: 'eyJhbGciOiJIUzI1NiIs...', tokenType: 'Bearer', expiresIn: 3600, expiresAt: 1798624800 })),
+        grid(['Claim in the token', 'Meaning'], [['sub', 'gym/branch'], ['iat', 'Issued at, epoch seconds'], ['exp', 'Expires at, epoch seconds'], ['kid', 'Which app key it came from']])),
       card(endpoint('/api/v1/ping'), text('Send "opened" when the app starts, "running" every minute, and "closed" when it exits. After 3 minutes without a ping the app is shown as closed.'),
         grid(['Field', 'Type', 'Meaning'], [['event', 'text, required', 'opened, running or closed'], ['pc', 'text', 'Computer name'], ['version', 'text', 'Version from your installer, up to 30 characters'], ['utcOffset', 'number', 'Minutes ahead of UTC (Pakistan: 300). Used to count usage per local day.']]),
-        sub('Example'), snippet(`curl -X POST "${base}/api/v1/ping" \\\n  -H "Authorization: Bearer YOUR_APP_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"pc":"FRONT-DESK","version":"2.1","event":"opened","utcOffset":300}'`),
-        sub('Response 200'), snippet('{"ok": true}')),
+        sub('Example'), snippet(`curl -X POST "${base}/api/v1/ping" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"pc":"FRONT-DESK","version":"2.1","event":"opened","utcOffset":300}'`),
+        sub('Response 200'), snippet(answer({ pc: 'FRONT-DESK', event: 'opened' }))),
       fileCard('/api/v1/backups', 'Sends a SQL Server backup. It is stored encrypted and can be downloaded from the Apps page.', 'gym.bak.gz', 'The newest 14 backups are kept for each PC.'),
       fileCard('/api/v1/logs', 'Sends a log file. It is stored encrypted and shows under Logs.', 'app.log.gz', 'Logs are deleted 7 days after they arrive.'),
-      card(endpoint('/api/v1/email'), text('Sends an email with the Resend account saved under Email. The sender is chosen by the server from the gym of the app key, as set under Email, so the app does not send one.'),
+      card(endpoint('/api/v1/email'), text('Sends an email with the Resend account saved under Email. The server chooses the sender from the branch of the app key (the branch sender, else the gym sender, as set under Email), so the app does not send one. Without replyTo, replies go to the email saved in the branch details, else the gym details.'),
         grid(['Field', 'Type', 'Meaning'], [['to', 'text or list, required', 'Recipients. At most 50 with cc and bcc together.'], ['subject', 'text, required', 'Up to 200 characters.'], ['html / text', 'text, one required', 'The message.'],
           ['cc, bcc, replyTo', 'text or list', 'Optional.'], ['attachments', 'list', 'Up to 10 of {"filename": "a.pdf", "content": "<base64>"}. The whole request can be 10 MB.']]),
-        sub('Example'), snippet(`curl -X POST "${base}/api/v1/email" \\\n  -H "Authorization: Bearer YOUR_APP_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"to":"member@example.com","subject":"Fee reminder","html":"<p>Your fee is due.</p>"}'`),
-        sub('Response 200'), snippet('{"ok": true, "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"}'),
+        sub('Example'), snippet(`curl -X POST "${base}/api/v1/email" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"to":"member@example.com","subject":"Fee reminder","html":"<p>Your fee is due.</p>"}'`),
+        sub('Response 200'), snippet(answer({ id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794' })),
         sub('C#'), snippet('bool sent = await client.SendEmailAsync("member@example.com", "Fee reminder", "<p>Your fee is due.</p>");\nif (!sent) MessageBox.Show(client.LastError);'),
         text('Also: 429 when the daily limit of the branch is used up, 502 when Resend refuses or cannot be reached, 503 when no key is saved. A failed email is not retried by itself.')),
-      card('Errors', text('A failed request answers with a status code and, for most, {"error": "..."}.'),
-        grid(['Status', 'Meaning'], [['400', 'Something in the request is wrong, for example an unknown event.'], ['401', 'Missing or wrong app key.'], ['404', 'Unknown endpoint.'], ['405', 'Not a POST.'], ['413', 'Empty or too large: ping 4000 bytes, files 500 MB unless the server is set otherwise.'], ['429', 'A limit of the branch is reached. Try again later.'], ['503', 'The server database is not available. Try again later.']])),
+      card('Response format', text('Every answer is JSON with the same shape. Check success, then read data or error. time is the server time in epoch seconds.'),
+        sub('Success'), snippet(answer({ id: '...' })),
+        sub('Failure'), snippet(JSON.stringify({ success: false, error: { code: 'unauthorized', message: 'Missing, wrong or expired token.' }, time: 1798621200 }, null, 2)),
+        sub('Headers'), grid(['Header', 'Meaning'], [['Content-Type', 'application/json; charset=utf-8'], ['Content-Length', 'Size of the body in bytes'], ['Date', 'When the answer was sent'], ['Cache-Control', 'no-store, so tokens and data are not cached'], ['X-Content-Type-Options', 'nosniff'], ['WWW-Authenticate', 'On 401: a Bearer token or app key is needed'], ['Allow', 'On 405: POST'], ['Retry-After', 'On 429 and 503: seconds to wait before trying again']])),
+      card('Errors', text('Use error.code in your program; error.message is for people.'),
+        grid(['Status', 'error.code', 'Meaning'], [['400', 'bad_request', 'Something in the request is wrong, for example an unknown event.'], ['401', 'unauthorized', 'Wrong app key, or a missing, wrong or expired token.'], ['404', 'not_found', 'Unknown endpoint.'], ['405', 'method_not_allowed', 'Not a POST.'], ['413', 'too_large', 'Empty or too large: ping 4000 bytes, files 500 MB unless the server is set otherwise.'], ['429', 'limit_reached', 'A limit of the branch is reached. Try again later.'], ['500', 'server_error', 'Something went wrong on the server.'], ['502', 'email_failed', 'Resend refused the email or could not be reached.'], ['503', 'unavailable', 'The database is not available, or email is not set up.']])),
       card('.NET Framework 4.8 client', text('client/dotnet/MiddlewareClient.cs in the repository does all of this, and keeps files that could not be sent until the internet is back. Add it to your project with references to System.Net.Http and System.Security.'),
         snippet(`// once, when the key is typed in (stored encrypted):  MiddlewareClient.SaveKey(textBoxKey.Text);\nstring version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", MiddlewareClient.LoadKey(), version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");`))));
   },

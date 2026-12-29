@@ -6,7 +6,7 @@ from pymongo.errors import PyMongoError
 from . import config, database
 from .models import files
 from .router import handle
-from .services import auth, updates, vault
+from .services import auth, tokens, updates, vault
 
 
 async def cleanup():
@@ -25,6 +25,8 @@ async def main():
     try:
         await database.setup()
         await auth.setup()
+        await tokens.setup()
+        await files.share_setup_files()
         vault.setup()
     except PyMongoError as e:
         sys.exit(f'Cannot use MongoDB at {config.MONGO_URI}: {e}')

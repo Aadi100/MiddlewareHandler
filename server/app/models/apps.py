@@ -54,7 +54,7 @@ async def listing():
         opened = a.get('lastOpened')
         result.append({'gym': a['gym'], 'branch': a['branch'], 'pc': a['pc'], 'version': a['version'],
                        'open': not a['closed'] and (now - seen).total_seconds() <= ONLINE_SECONDS,
-                       'lastSeen': seen.isoformat(), 'lastOpened': opened.replace(tzinfo=datetime.timezone.utc).isoformat() if opened else None,
+                       'lastSeen': int(seen.timestamp()), 'lastOpened': int(opened.replace(tzinfo=datetime.timezone.utc).timestamp()) if opened else None,
                        'today': days.get(today, 0) if today else 0, 'month': sum(s for d, s in days.items() if d >= since)})
     return result
 

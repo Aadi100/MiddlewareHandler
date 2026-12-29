@@ -65,7 +65,7 @@ async def forget():
 async def history():
     cursor = db.emails.find().sort('time', -1).limit(100)
     return [{'scope': e['scope'], 'from': e.get('from', ''), 'to': e['to'], 'subject': e['subject'], 'ok': e['ok'], 'error': e.get('error', ''),
-             'time': e['time'].replace(tzinfo=datetime.timezone.utc).isoformat()} async for e in cursor]
+             'time': int(e['time'].replace(tzinfo=datetime.timezone.utc).timestamp())} async for e in cursor]
 
 
 # ---- who an email is from ----
@@ -77,23 +77,30 @@ def _automatic(default, gym_name):
     return f'{name} <{address}>' if name else default
 
 
-def sender_of(gym, default):
-    """A gym's own sender if one is set, otherwise the automatic one."""
+def sender_of(gym, default, branch=None):
+    """The branch's own sender, else the gym's, else the automatic one."""
+    if branch and branch.get('sender'):
+        return branch['sender']
     return gym.get('sender') or _automatic(default, gym.get('name', '')) if gym else default
 
 
 async def senders():
+    """Every gym with its branches: the sender that is set, and the one used when none is."""
     default = (await settings())['from']
-    return [{'id': g['_id'], 'name': g['name'], 'sender': g.get('sender', ''), 'automatic': _automatic(default, g['name']) if default else ''}
+    every = await db.branches.find({}, {'gym': 1, 'branch': 1, 'name': 1, 'sender': 1}).sort('created').to_list()
+    return [{'id': g['_id'], 'name': g['name'], 'sender': g.get('sender', ''), 'automatic': _automatic(default, g['name']) if default else '',
+             'branches': [{'id': b['branch'], 'name': b['name'], 'sender': b.get('sender', ''), 'automatic': sender_of(g, default) if default else g.get('sender', '')}
+                          for b in every if b['gym'] == g['_id']]}
             async for g in db.gyms.find().sort('_id')]
 
 
-async def set_sender(gym, sender):
-    """An empty value goes back to the automatic sender."""
+async def set_sender(gym, sender, branch=None):
+    """For a gym, or for one branch of it. An empty value goes back to the sender above it."""
     sender = str(sender or '').strip()
     change = {'$set': {'sender': _address(sender)}} if sender else {'$unset': {'sender': ''}}
-    if not (await db.gyms.update_one({'_id': str(gym or '')}, change)).matched_count:
-        raise ValueError('Unknown gym.')
+    collection, ident = (db.branches, f'{gym}/{branch}') if branch else (db.gyms, str(gym or ''))
+    if not (await collection.update_one({'_id': ident}, change)).matched_count:
+        raise ValueError('Unknown branch.' if branch else 'Unknown gym.')
 
 
 # ---- sending ----
@@ -147,7 +154,12 @@ async def send(scope, body, gym_id=None):
     if not doc.get('key'):
         raise Refused('Email is not set up on the server yet.', '503 Service Unavailable')
     gym = await db.gyms.find_one({'_id': gym_id or scope.split('/')[0]})
-    message = {'from': sender_of(gym, doc['from']), **_message(body)}
+    branch = await db.branches.find_one({'_id': scope}, {'sender': 1, 'email': 1})
+    message = {'from': sender_of(gym, doc['from'], branch), **_message(body)}
+    # Replies go to the branch's own email, else the gym's, unless the app says otherwise.
+    reply_to = (branch or {}).get('email') or (gym or {}).get('email')
+    if reply_to and 'reply_to' not in message:
+        message['reply_to'] = [reply_to]
     now = _now()
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if await db.emails.count_documents({'scope': scope, 'time': {'$gte': today}}) >= doc.get('dailyLimit', DAILY):

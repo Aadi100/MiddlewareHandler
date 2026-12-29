@@ -1,5 +1,6 @@
 """Tiny HTTP helpers on asyncio streams."""
 import asyncio
+from email.utils import formatdate
 
 from .. import config
 
@@ -75,6 +76,6 @@ async def reply(writer, status, body='', headers=(), kind='text/html'):
     data = body.encode()
     lines = [f'HTTP/1.1 {status}', f'Content-Type: {kind}; charset=utf-8', 'Cache-Control: no-store',
              'X-Content-Type-Options: nosniff',
-             f'Content-Length: {len(data)}', 'Connection: close', *[f'{k}: {v}' for k, v in headers]]
+             f'Content-Length: {len(data)}', f'Date: {formatdate(usegmt=True)}', 'Connection: close', *[f'{k}: {v}' for k, v in headers]]
     writer.write(('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1') + data)
     await writer.drain()

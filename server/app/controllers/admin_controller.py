@@ -16,12 +16,12 @@ async def state():
 
 # ---- actions ----
 async def add_gym(body):
-    await gyms.create(body.get('name'))
+    await gyms.create(body.get('name'), body)
     return {}
 
 
 async def add_branch(body, g):
-    return {'key': await branches.create(g, body.get('name'))}
+    return {'key': await branches.create(g, body.get('name'), body)}
 
 
 async def rename(body, g, b):
@@ -111,8 +111,7 @@ async def log_text(ident):
 
 async def dispatch(action, body):
     if action == 'files':
-        scope = body.get('scope')
-        return {'files': await files.listing(None if scope is None else await file_scope(scope))}
+        return {'files': await files.listing()}
     if action == 'versions':
         return {'versions': await files.versions()}
     if action == 'file-delete':
@@ -131,7 +130,7 @@ async def dispatch(action, body):
     if action == 'email-info':
         return {**await mailer.settings(), 'gyms': await mailer.senders(), 'sent': await mailer.history()}
     if action == 'email-sender':
-        await mailer.set_sender(body.get('gym'), body.get('from'))
+        await mailer.set_sender(body.get('gym'), body.get('from'), body.get('branch'))
         return {}
     if action == 'email-save':
         await mailer.save(body.get('key'), body.get('from'), body.get('dailyLimit'))
@@ -165,12 +164,18 @@ async def dispatch(action, body):
         return await add_branch(body, g)
     if action == 'rename':
         return await rename(body, g, b)
+    if action == 'details' and not b:
+        await gyms.set_details(g, body)
+        return {}
     if action == 'remove' and not b:
         return await remove_gym(g)
     branch = await branches.get(g, b)
     if not branch:
         raise ValueError('Unknown branch.')
     bid = (g, b)
+    if action == 'details':
+        await branches.set_details(g, b, body)
+        return {}
     if action == 'app-key-off':
         await branches.remove_app_key(*bid)
         return {}
@@ -208,13 +213,11 @@ async def upload(req, parts, reader, writer):
     q = parse_qs(parts.query)
     one = lambda key: q.get(key, [''])[0]
     try:
-        scope, details = await file_scope(one('scope')), None
-        if one('kind') == 'version':
-            scope, details = '', await files.check_version(one('version'), one('date'), one('notes'))
+        details = await files.check_version(one('version'), one('date'), one('notes')) if one('kind') == 'version' else None
     except ValueError as e:
         return await answer_json(writer, '400 Bad Request', {'error': str(e)})
     name = re.sub(r'[\x00-\x1f/\\]', '', q.get('name', [''])[0])[-150:] or 'file'
-    stream = files.new_upload(scope, name, details)
+    stream = files.new_upload('', name, details)
     try:
         while size:
             data = await asyncio.wait_for(reader.read(min(size, 262144)), 60)

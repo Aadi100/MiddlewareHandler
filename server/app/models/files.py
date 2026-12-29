@@ -1,4 +1,4 @@
-"""Setup files, stored in MongoDB (GridFS). Scope '' is shared, 'gym/branch' belongs to one branch."""
+"""Files stored in MongoDB (GridFS). Setup files are shared (scope ''); backups and logs belong to 'gym/branch'."""
 import datetime, re, zlib
 
 from bson import ObjectId
@@ -17,12 +17,21 @@ def _oid(value):
         raise ValueError('Unknown file.')
 
 
-async def listing(scope=None):
-    """One scope, or every file when scope is None."""
-    query = {'metadata.kind': {'$exists': False}, **({} if scope is None else {'metadata.scope': scope})}
-    cursor = db['files.files'].find(query).sort('uploadDate', -1)
-    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'], 'scope': f['metadata']['scope'],
-             'date': f['uploadDate'].strftime('%d/%m/%Y')} async for f in cursor]
+def epoch(moment):
+    """Seconds since 1970 (UTC). The database gives times without a zone; they are UTC."""
+    return int(moment.replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+async def share_setup_files():
+    """Setup files were once kept per branch. They are all shared now."""
+    await db['files.files'].update_many({'metadata.kind': {'$exists': False}, 'metadata.scope': {'$ne': ''}}, {'$set': {'metadata.scope': ''}})
+
+
+async def listing():
+    """Every setup file."""
+    cursor = db['files.files'].find({'metadata.kind': {'$exists': False}}).sort('uploadDate', -1)
+    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['length'],
+             'date': epoch(f['uploadDate'])} async for f in cursor]
 
 
 async def versions():
@@ -88,7 +97,7 @@ async def app_files(scope, kind):
     query = {'metadata.kind': kind, **({} if scope is None else {'metadata.scope': scope})}
     cursor = db['files.files'].find(query).sort('uploadDate', -1).limit(500)
     return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['metadata']['size'], 'pc': f['metadata']['pc'],
-             'scope': f['metadata']['scope'], 'date': f['uploadDate'].isoformat() + 'Z'} async for f in cursor]
+             'scope': f['metadata']['scope'], 'date': epoch(f['uploadDate'])} async for f in cursor]
 
 
 async def check_quota(scope, kind, pc, size):
