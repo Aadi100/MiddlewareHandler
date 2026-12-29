@@ -162,6 +162,10 @@ label>input,label>select,label>textarea{color:var(--text);font-size:13px}
 #toast{position:fixed;right:16px;bottom:16px;z-index:40;max-width:min(380px,calc(100vw - 32px));padding:9px 14px;border-radius:4px;background:var(--solid);color:var(--on-solid)}
 #toast:empty{display:none}
 
+.d-body textarea[name=body]{height:180px;white-space:pre-wrap}
+.preview{width:100%;height:200px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.d-body .check{display:flex;align-items:center;gap:6px}
+.d-body .check input{width:auto}
 @media(max-width:860px){.logs{grid-template-columns:1fr;height:auto}.log-list{border-right:0;border-bottom:1px solid var(--line);max-height:240px}.lines{height:60vh;flex:none}}
 @media(max-width:760px){.app{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
 nav,.side-foot{display:flex;overflow-x:auto;padding:0}.side-foot{margin:0}.nav{flex:none;height:36px;border-left:0;border-bottom:2px solid transparent}.nav[aria-current=page]{border-bottom-color:var(--accent)}.nav em{display:none}

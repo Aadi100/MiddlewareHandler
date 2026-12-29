@@ -1,6 +1,7 @@
 // MiddlewareHandler client for .NET Framework 4.8 (also compiles with the C# 5 compiler).
 // Add references to System.Net.Http and System.Security. See README.md in this folder.
 using System;
+using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.IO;
@@ -216,19 +217,41 @@ namespace MiddlewareHandler
         /// <summary>Compresses a log file and sends it. The log may still be open for writing.</summary>
         public async Task<bool> SendLogAsync(string logFile)
         {
-            Queue("logs", logFile);
-            return await SendPendingAsync().ConfigureAwait(false);
+            return await SendLogsAsync(new[] { logFile }).ConfigureAwait(false);
         }
 
         /// <summary>
-        /// Sends an email through the server. Returns false and sets LastError if it could not be sent.
+        /// Sends several log files, for example Directory.GetFiles(folder, "*.log"). A file that cannot be
+        /// read is skipped and reported in LastError. True when every file was sent.
+        /// </summary>
+        public async Task<bool> SendLogsAsync(IEnumerable<string> logFiles)
+        {
+            string skipped = null;
+            foreach (string file in logFiles)
+            {
+                try { Queue("logs", file); }
+                catch (IOException e) { skipped = e.Message; }
+                catch (UnauthorizedAccessException e) { skipped = e.Message; }
+            }
+            bool sent = await SendPendingAsync().ConfigureAwait(false);
+            if (skipped != null) LastError = skipped;
+            return sent && skipped == null;
+        }
+
+        /// <summary>
+        /// Sends one of the email templates made on the server, with a value for each of its fields.
+        /// Returns false and sets LastError if it could not be sent.
         /// It is not retried, so you never send one twice without knowing.
         /// </summary>
-        public async Task<bool> SendEmailAsync(string to, string subject, string html)
+        public async Task<bool> SendEmailAsync(string to, string template, IDictionary<string, string> data = null)
         {
             try
             {
-                string json = "{\"to\":" + Quote(to) + ",\"subject\":" + Quote(subject) + ",\"html\":" + Quote(html) + "}";
+                var values = new StringBuilder();
+                if (data != null)
+                    foreach (var pair in data)
+                        values.Append(values.Length == 0 ? "" : ",").Append(Quote(pair.Key)).Append(':').Append(Quote(pair.Value));
+                string json = "{\"to\":" + Quote(to) + ",\"template\":" + Quote(template) + ",\"data\":{" + values + "}}";
                 using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
                 using (var response = await PostAsync("api/v1/email", content).ConfigureAwait(false))
                 {
@@ -254,6 +277,9 @@ namespace MiddlewareHandler
                     {
                         string url = "api/v1/" + endpoint + "?name=" + Uri.EscapeDataString(Path.GetFileName(file))
                             + "&pc=" + Uri.EscapeDataString(Environment.MachineName);
+                        // The log's own date, which decides how long the server keeps it.
+                        if (endpoint == "logs")
+                            url += "&date=" + ((long)(File.GetLastWriteTimeUtc(file) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds).ToString(CultureInfo.InvariantCulture);
                         using (var stream = File.OpenRead(file))
                         using (var content = new StreamContent(stream))
                         using (var response = await PostAsync(url, content).ConfigureAwait(false))
@@ -280,12 +306,16 @@ namespace MiddlewareHandler
             string name = Path.GetFileName(source);
             if (endpoint == "logs") name = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + name;
             string target = Path.Combine(folder, name + ".gz");
+            // Two logs with the same name, from different folders, must not replace each other.
+            for (int i = 2; endpoint == "logs" && File.Exists(target); i++)
+                target = Path.Combine(folder, i.ToString(CultureInfo.InvariantCulture) + "-" + name + ".gz");
             using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var output = File.Create(target + ".part"))
             using (var zip = new GZipStream(output, CompressionMode.Compress))
                 input.CopyTo(zip);
             if (File.Exists(target)) File.Delete(target);
             File.Move(target + ".part", target);
+            if (endpoint == "logs") File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source));
         }
 
         private static string Quote(string text)

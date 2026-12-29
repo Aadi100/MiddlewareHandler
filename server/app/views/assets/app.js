@@ -511,7 +511,7 @@ const APPS = {
 };
 
 const LOGS = {
-  title: 'Logs', sub: 'Log files from the desktop apps. They are deleted after 7 days.',
+  title: 'Logs', sub: 'Log files from the desktop apps. The last 7 days of each PC are kept.',
   actions: () => [],
   mount(root, only) {
     this.only = only || ''; this.files = []; this.current = null; this.lines = []; this.q = ''; this.level = '';
@@ -540,7 +540,7 @@ const LOGS = {
     const names = Object.fromEntries(allBranches().map(x => [x.key, x.label]));
     this.list.replaceChildren(...(this.files.length ? this.files.map(f => el('button', { type: 'button', className: 'log-item', ariaCurrent: String(f.id === this.current?.id), onclick: () => this.open(f) },
       f.name, el('small', { textContent: `${names[f.scope] || f.scope} · ${f.pc}` }), el('small', { textContent: `${when(f.date)} · ${size(f.size)}` })))
-      : [el('div', { className: 'empty', textContent: 'No logs received in the last 7 days.' })]));
+      : [el('div', { className: 'empty', textContent: 'No logs received yet.' })]));
   },
   open(file) {
     this.current = file;
@@ -650,14 +650,16 @@ const APIDOCS = {
         sub('Example'), snippet(`curl -X POST "${base}/api/v1/ping" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"pc":"FRONT-DESK","version":"2.1","event":"opened","utcOffset":300}'`),
         sub('Response 200'), snippet(answer({ pc: 'FRONT-DESK', event: 'opened' }))),
       fileCard('/api/v1/backups', 'Sends a SQL Server backup. It is stored encrypted and can be downloaded from the Apps page.', 'gym.bak.gz', 'The newest 14 backups are kept for each PC.'),
-      fileCard('/api/v1/logs', 'Sends a log file. It is stored encrypted and shows under Logs.', 'app.log.gz', 'Logs are deleted 7 days after they arrive.'),
-      card(endpoint('/api/v1/email'), text('Sends an email with the Resend account saved under Email. The server chooses the sender from the branch of the app key (the branch sender, else the gym sender, as set under Email), so the app does not send one. Without replyTo, replies go to the email saved in the branch details, else the gym details.'),
-        grid(['Field', 'Type', 'Meaning'], [['to', 'text or list, required', 'Recipients. At most 50 with cc and bcc together.'], ['subject', 'text, required', 'Up to 200 characters.'], ['html / text', 'text, one required', 'The message.'],
-          ['cc, bcc, replyTo', 'text or list', 'Optional.'], ['attachments', 'list', 'Up to 10 of {"filename": "a.pdf", "content": "<base64>"}. The whole request can be 10 MB.']]),
-        sub('Example'), snippet(`curl -X POST "${base}/api/v1/email" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"to":"member@example.com","subject":"Fee reminder","html":"<p>Your fee is due.</p>"}'`),
+      fileCard('/api/v1/logs', 'Sends a log file. It is stored encrypted and shows under Logs.', 'app.log.gz', 'For each PC the last 7 days that have logs are kept. Add &date= with the time of the log in epoch seconds; without it the time of arrival counts.'),
+      card(endpoint('/api/v1/templates'), text('Lists the email templates made under Email templates, with the values each one needs. The body is empty.'),
+        sub('Response 200'), snippet(answer({ templates: [{ id: 'fee-reminder', name: 'Fee reminder', fields: ['name', 'amount', 'date'], attachments: false }] }))),
+      card(endpoint('/api/v1/email'), text('Sends one of your templates. The app cannot write its own subject or message. The server chooses the sender from the branch of the app key (the branch sender, else the gym sender, as set under Email). Without replyTo, replies go to the email saved in the branch details, else the gym details.'),
+        grid(['Field', 'Type', 'Meaning'], [['to', 'text or list, required', 'Recipients. At most 50 with cc and bcc together.'], ['template', 'text, required', 'The template name in the app, such as fee-reminder.'], ['data', 'object', 'A value for every field of the template, up to 500 characters each.'],
+          ['cc, bcc, replyTo', 'text or list', 'Optional.'], ['attachments', 'list', 'Only if the template allows it. Up to 10 of {"filename": "a.pdf", "content": "<base64>"}. The whole request can be 10 MB.']]),
+        sub('Example'), snippet(`curl -X POST "${base}/api/v1/email" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"to":"member@example.com","template":"fee-reminder","data":{"name":"Ali","amount":"5000","date":"5 January"}}'`),
         sub('Response 200'), snippet(answer({ id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794' })),
-        sub('C#'), snippet('bool sent = await client.SendEmailAsync("member@example.com", "Fee reminder", "<p>Your fee is due.</p>");\nif (!sent) MessageBox.Show(client.LastError);'),
-        text('Also: 429 when the daily limit of the branch is used up, 502 when Resend refuses or cannot be reached, 503 when no key is saved. A failed email is not retried by itself.')),
+        sub('C#'), snippet('bool sent = await client.SendEmailAsync("member@example.com", "fee-reminder", new Dictionary<string, string>\n{\n    { "name", "Ali" }, { "amount", "5000" }, { "date", "5 January" }\n});\nif (!sent) MessageBox.Show(client.LastError);'),
+        text('Also: 400 when the template does not exist or a value is missing, 429 when the daily limit of the branch is used up, 502 when Resend refuses or cannot be reached, 503 when no key is saved. A failed email is not retried by itself.')),
       card('Response format', text('Every answer is JSON with the same shape. Check success, then read data or error. time is the server time in epoch seconds.'),
         sub('Success'), snippet(answer({ id: '...' })),
         sub('Failure'), snippet(JSON.stringify({ success: false, error: { code: 'unauthorized', message: 'Missing, wrong or expired token.' }, time: 1798621200 }, null, 2)),
@@ -665,7 +667,7 @@ const APIDOCS = {
       card('Errors', text('Use error.code in your program; error.message is for people.'),
         grid(['Status', 'error.code', 'Meaning'], [['400', 'bad_request', 'Something in the request is wrong, for example an unknown event.'], ['401', 'unauthorized', 'Wrong app key, or a missing, wrong or expired token.'], ['404', 'not_found', 'Unknown endpoint.'], ['405', 'method_not_allowed', 'Not a POST.'], ['413', 'too_large', 'Empty or too large: ping 4000 bytes, files 500 MB unless the server is set otherwise.'], ['429', 'limit_reached', 'A limit of the branch is reached. Try again later.'], ['500', 'server_error', 'Something went wrong on the server.'], ['502', 'email_failed', 'Resend refused the email or could not be reached.'], ['503', 'unavailable', 'The database is not available, or email is not set up.']])),
       card('.NET Framework 4.8 client', text('client/dotnet/MiddlewareClient.cs in the repository does all of this, and keeps files that could not be sent until the internet is back. Add it to your project with references to System.Net.Http and System.Security.'),
-        snippet(`// once, when the key is typed in (stored encrypted):  MiddlewareClient.SaveKey(textBoxKey.Text);\nstring version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", MiddlewareClient.LoadKey(), version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");`))));
+        snippet(`// once, when the key is typed in (stored encrypted):  MiddlewareClient.SaveKey(textBoxKey.Text);\nstring version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", MiddlewareClient.LoadKey(), version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");\nawait client.SendLogsAsync(Directory.GetFiles(@"C:\\YourApp\\logs", "*.log"));   // many at once`))));
   },
   update() {},
 };
@@ -721,8 +723,61 @@ const IMPORT = {
 };
 
 // ---------- shell ----------
-const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], apps: [APPS, 'app', 'Apps'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'], email: [EMAIL, 'mail', 'Email'], api: [APIDOCS, 'code', 'API docs'] };
-const MENU = [['Monitor', ['overview', 'apps', 'logs']], ['Manage', ['records', 'devices', 'branches']], ['Data', ['files']], ['Developer', ['email', 'api']]];
+// ---------- email templates ----------
+const STARTERS = [
+  ['Fee reminder', 'Your {{gym}} fee is due on {{date}}', 'Dear {{name}},\n\nYour fee of Rs {{amount}} is due on {{date}}.\n\nThank you,\n{{gym}}\n{{phone}}'],
+  ['Payment receipt', 'Payment received: Rs {{amount}}', 'Dear {{name}},\n\nWe received your payment of Rs {{amount}} on {{date}}.\n\nThank you,\n{{gym}}\n{{phone}}'],
+  ['Welcome', 'Welcome to {{gym}}', 'Dear {{name}},\n\nWelcome to {{gym}}. We are happy to have you.\n\n{{address}}\n{{phone}}']];
+function templateForm(t = {}, done) {
+  const subject = input('subject', t.subject || '', { required: true, maxLength: 200, placeholder: 'Your {{gym}} fee is due' });
+  const message = el('textarea', { name: 'body', required: true, value: t.body || '', placeholder: 'Dear {{name}},\n\nYour fee of {{amount}} is due.' });
+  const attach = el('input', { type: 'checkbox', name: 'attachments', checked: !!t.attachments });
+  const preview = el('iframe', { className: 'preview', title: 'Preview' });
+  preview.setAttribute('sandbox', '');     // nothing in a template can run here
+  const draw = () => {
+    let text = message.value;
+    if (!/<[A-Za-z!/]/.test(text)) text = '<p>' + text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br>') + '</p>';
+    preview.srcdoc = '<body style="font:14px sans-serif;color:#111;background:#fff">' + text.replace(/\{\{\s*(\w+)\s*\}\}/g, '<mark>$1</mark>');
+  };
+  message.oninput = draw;
+  draw();
+  dialog(t.id ? 'Edit template' : 'New template', [
+    field('Name', input('name', t.name || '', { required: true, maxLength: 60, placeholder: 'Fee reminder' })),
+    field('Subject', subject),
+    field('Message (plain text or HTML)', message),
+    el('p', { className: 'muted', textContent: 'Write {{name}}, {{amount}} or any word in double braces where the app puts a value. {{gym}}, {{branch}}, {{phone}}, {{address}} and {{email}} are filled in from the branch.' }),
+    el('label', { className: 'check' }, attach, ' The app may attach files, such as a PDF receipt'),
+    field('Preview', preview)], 'Save template', async v => { await api('template-save', { ...v, id: t.id }); toast('Template saved.'); await done(); }, { cls: 'wide' });
+}
+const TEMPLATES = {
+  title: 'Email templates', sub: 'Your desktop app can only send these emails.',
+  actions: () => [button('New template', async () => templateForm({}, () => TEMPLATES.load()), 'primary', 'plus')],
+  mount(root) {
+    const list = el('div', { className: 'card' });
+    this.load = async () => {
+      const { templates } = await api('templates');
+      const test = t => dialog(`Send a test of ${t.name}`, [
+        field('Send to', input('to', '', { type: 'email', required: true, placeholder: 'Your email address' })),
+        field('As', select('gym', { '': 'Default sender', ...Object.fromEntries(data.gyms.map(g => [g.id, g.name])) }, ''))],
+        'Send test', async v => { await api('template-test', { id: t.id, ...v }); toast('Test sent.'); }, { sub: 'Values show as their names, such as [amount].' });
+      list.replaceChildren(templates.length ? table([th('Template'), th('Name in the app'), th('Values to send'), th('', 'end')], templates.map(t => el('tr', {},
+        td(el('strong', { textContent: t.name }), el('small', { textContent: t.subject })), td(el('code', { textContent: t.id })),
+        td(t.fields.join(', ') || '—', t.attachments ? el('small', { textContent: 'Attachments allowed' }) : null),
+        el('td', { className: 'end' }, button('Edit', async () => templateForm(t, this.load), 'sm'), button('Test', async () => test(t), 'sm'),
+          button('Delete', async () => ask(`Delete ${t.name}?`, 'Apps that send this template will be refused.', 'Delete template', async () => { await api('template-delete', { id: t.id }); await this.load(); }), 'ghost sm')))))
+        : empty('mail', 'No templates yet', 'Until you add one, your app cannot send email.', button('Add starter templates', async () => {
+          for (const [name, subject, body] of STARTERS) await api('template-save', { name, subject, body });
+          await this.load();
+        }, 'primary')));
+    };
+    root.replaceChildren(list);
+    run0(this.load);
+  },
+  update() {},
+};
+
+const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], apps: [APPS, 'app', 'Apps'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'], email: [EMAIL, 'mail', 'Email'], templates: [TEMPLATES, 'file', 'Email templates'], api: [APIDOCS, 'code', 'API docs'] };
+const MENU = [['Monitor', ['overview', 'apps', 'logs']], ['Manage', ['records', 'devices', 'branches']], ['Data', ['files']], ['Developer', ['email', 'templates', 'api']]];
 const current = () => { const [name, ...rest] = location.hash.replace(/^#\//, '').split('/'); return [name in PAGES ? name : 'overview', rest.join('/')]; };
 function nav() {
   const here = current()[0].replace('import', 'records'), counts = { records: allDevices().length, devices: allDevices().length, branches: allBranches().length };

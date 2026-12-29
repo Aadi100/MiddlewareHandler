@@ -6,6 +6,7 @@ import asyncio, datetime, json, re, urllib.error, urllib.request
 
 from .. import config
 from ..database import db
+from ..models import template as templates
 from . import vault
 
 MAX_RECIPIENTS = 50             # Resend's own limit for one message
@@ -104,25 +105,19 @@ async def set_sender(gym, sender, branch=None):
 
 
 # ---- sending ----
-def _message(body):
-    """Only the fields an app may set. The sender comes from the dashboard."""
+def _message(body, subject, content, attachments_allowed):
+    """Recipients and attachments come from the app; the wording and the sender do not."""
     to, cc, bcc = _addresses(body.get('to')), _addresses(body.get('cc')), _addresses(body.get('bcc'))
     if not to:
         raise Refused('"to" is required.')
     if len(to) + len(cc) + len(bcc) > MAX_RECIPIENTS:
         raise Refused(f'At most {MAX_RECIPIENTS} recipients in one email.')
-    subject = ' '.join(str(body.get('subject') or '').split())[:200]
-    if not subject:
-        raise Refused('"subject" is required.')
-    message = {'to': to, 'subject': subject, **({'cc': cc} if cc else {}), **({'bcc': bcc} if bcc else {})}
-    for name in ('html', 'text'):
-        if body.get(name):
-            message[name] = str(body[name])
-    if 'html' not in message and 'text' not in message:
-        raise Refused('Give "html" or "text".')
+    message = {'to': to, 'subject': subject, **content, **({'cc': cc} if cc else {}), **({'bcc': bcc} if bcc else {})}
     if body.get('replyTo'):
         message['reply_to'] = _addresses(body['replyTo'])
     attached = body.get('attachments') or []
+    if attached and not attachments_allowed:
+        raise Refused('This template does not allow attachments.')
     if attached:
         if not isinstance(attached, list) or len(attached) > 10 or not all(isinstance(a, dict) and a.get('filename') and a.get('content') for a in attached):
             raise Refused('"attachments" is a list of up to 10 {"filename", "content"} with the content in base64.')
@@ -154,8 +149,21 @@ async def send(scope, body, gym_id=None):
     if not doc.get('key'):
         raise Refused('Email is not set up on the server yet.', '503 Service Unavailable')
     gym = await db.gyms.find_one({'_id': gym_id or scope.split('/')[0]})
-    branch = await db.branches.find_one({'_id': scope}, {'sender': 1, 'email': 1})
-    message = {'from': sender_of(gym, doc['from'], branch), **_message(body)}
+    branch = await db.branches.find_one({'_id': scope}, {'name': 1, 'sender': 1, 'email': 1, 'phone': 1, 'address': 1})
+    if scope == 'dashboard' and 'template' not in body:     # the dashboard's own "is email working" test
+        parts = body.get('subject'), {'text': body.get('text')}, False
+    else:
+        if any(k in body for k in ('subject', 'html', 'text')):
+            raise Refused('Emails use a template. Send "template" and "data", not "subject", "html" or "text".')
+        of = lambda key: (branch or {}).get(key) or (gym or {}).get(key, '')
+        automatic = {'gym': (gym or {}).get('name', ''), 'branch': (branch or {}).get('name', ''),
+                     'phone': of('phone'), 'address': of('address'), 'email': of('email')}
+        try:
+            subject, page, allowed = await templates.render(body.get('template'), body.get('data'), automatic)
+        except templates.Missing as e:
+            raise Refused(str(e))
+        parts = subject, {'html': page}, allowed
+    message = {'from': sender_of(gym, doc['from'], branch), **_message(body, *parts)}
     # Replies go to the branch's own email, else the gym's, unless the app says otherwise.
     reply_to = (branch or {}).get('email') or (gym or {}).get('email')
     if reply_to and 'reply_to' not in message:

@@ -1,0 +1,9 @@
+# VPS: copy to /etc/systemd/system/ together with middleware-backup.timer
+[Unit]
+Description=MiddlewareHandler backup to Google Drive
+After=network-online.target mongod.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/middlewarehandler/venv/bin/python /opt/middlewarehandler/deploy/backup.py

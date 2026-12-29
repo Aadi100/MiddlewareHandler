@@ -15,7 +15,7 @@ async def cleanup():
         try:
             await updates.daily()       # looks for new middleware versions once every 24 hours
             if count := await files.delete_old_logs():
-                print(f'removed {count} logs older than {files.KEEP_LOG_DAYS} days', flush=True)
+                print(f'removed {count} old logs, keeping {files.KEEP_LOG_DAYS} days per PC', flush=True)
         except PyMongoError as e:
             print(f'cleanup: {e}', flush=True)
         await asyncio.sleep(300)

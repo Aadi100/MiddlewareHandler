@@ -55,6 +55,22 @@ Every answer is JSON: `{"success": true, "data": {...}, "time": 1798621200}`, or
 | `POST /api/v1/ping` | `{"pc": "...", "version": "...", "event": "opened", "running" or "closed", "utcOffset": 300}` |
 | `POST /api/v1/backups?name=db.bak.gz&pc=PC1` | the file |
 | `POST /api/v1/logs?name=app.log.gz&pc=PC1` | the file |
-| `POST /api/v1/email` | `{"to": "...", "subject": "...", "html": "..."}` |
+| `POST /api/v1/templates` | empty; lists the email templates and their fields |
+| `POST /api/v1/email` | `{"to": "...", "template": "fee-reminder", "data": {"name": "Ali"}}` |
 
-The server keeps the newest 14 backups per PC and deletes logs after 7 days.
+The server keeps the newest 14 backups per PC and for logs, the last 7 days that have any.
+
+Email can only use a template made on the dashboard (**Email templates**):
+
+```csharp
+await client.SendEmailAsync("member@example.com", "fee-reminder", new Dictionary<string, string>
+{
+    { "name", "Ali" }, { "amount", "5000" }, { "date", "5 January" }
+});
+```
+
+Several log files can be sent at once:
+
+```csharp
+await client.SendLogsAsync(Directory.GetFiles(@"C:\YourApp\logs", "*.log"));
+```

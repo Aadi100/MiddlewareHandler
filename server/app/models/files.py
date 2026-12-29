@@ -96,8 +96,9 @@ async def app_files(scope, kind):
     """Files of one branch, or of every branch when scope is None."""
     query = {'metadata.kind': kind, **({} if scope is None else {'metadata.scope': scope})}
     cursor = db['files.files'].find(query).sort('uploadDate', -1).limit(500)
-    return [{'id': str(f['_id']), 'name': f['filename'], 'size': f['metadata']['size'], 'pc': f['metadata']['pc'],
-             'scope': f['metadata']['scope'], 'date': epoch(f['uploadDate'])} async for f in cursor]
+    found = [{'id': str(f['_id']), 'name': f['filename'], 'size': f['metadata']['size'], 'pc': f['metadata']['pc'],
+              'scope': f['metadata']['scope'], 'date': log_time(f)} async for f in cursor]
+    return sorted(found, key=lambda f: f['date'], reverse=True)
 
 
 async def check_quota(scope, kind, pc, size):
@@ -137,20 +138,30 @@ async def log_text(pieces):
     return tail.decode(encoding, 'replace'), total > len(tail)
 
 
-async def delete_old_logs():
-    """Removes every log received more than 7 days ago. Returns how many."""
-    limit = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=KEEP_LOG_DAYS)
-    old = await db['files.files'].find({'metadata.kind': 'log', 'uploadDate': {'$lt': limit}}, {'_id': 1}).to_list()
-    for f in old:
-        await bucket.delete(f['_id'])
+def log_time(f):
+    """When the log is from, in epoch seconds: the date the app sent, else when it arrived."""
+    return f['metadata'].get('date') or epoch(f['uploadDate'])
+
+
+async def delete_old_logs(scope=None, pc=None):
+    """For each PC, keeps the logs of its 7 most recent days that have any, and removes older ones.
+    A PC that has logs for fewer days loses nothing, however old they are. Returns how many were removed."""
+    query = {'metadata.kind': 'log', **({} if scope is None else {'metadata.scope': scope, 'metadata.pc': pc})}
+    found = await db['files.files'].find(query, {'metadata': 1, 'uploadDate': 1}).to_list()
+    days = {}
+    for f in found:
+        days.setdefault((f['metadata']['scope'], f['metadata']['pc']), {}).setdefault(log_time(f) // 86400, []).append(f['_id'])
+    old = [ident for by_day in days.values() for day in sorted(by_day, reverse=True)[KEEP_LOG_DAYS:] for ident in by_day[day]]
+    for ident in old:
+        await bucket.delete(ident)
     return len(old)
 
 
 async def prune(scope, kind, pc):
     """For each PC: the newest 14 backups, and the last one of each of its 14 most recent days, so that
-    many uploads in one day cannot push out the older days. Logs go by age."""
+    many uploads in one day cannot push out the older days. Logs keep their 7 most recent days."""
     if kind == 'log':
-        return await delete_old_logs()
+        return await delete_old_logs(scope, pc)
     query = {'metadata.scope': scope, 'metadata.kind': kind, 'metadata.pc': pc}
     found = await db['files.files'].find(query, {'uploadDate': 1}).sort('uploadDate', -1).to_list()
     last_of_day = {}

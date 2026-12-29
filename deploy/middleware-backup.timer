@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up MiddlewareHandler every 24 hours
+
+[Timer]
+OnCalendar=daily
+# A backup missed while the server was off runs at the next start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -99,7 +99,7 @@ Gym and branch ids are the name in lowercase without spaces.
 - **Records** is the installation sheet: one row per device, linked to its gym and branch.
 - **Import** (a button on Records) reads `.xlsx`, `.csv`, `.pdf` or pasted cells and shows a preview before saving. One row of column
   titles must include `Gym` and `ip`. PDF tables are best-effort, so check the preview.
-- **Logs** is a viewer for the app logs. Logs are deleted 7 days after they arrive (checked every hour).
+- **Logs** is a viewer for the app logs. For each PC the last 7 days that have logs are kept; older days are removed.
 - **Apps** shows each desktop middleware app (open or closed, usage) and the SQL backups and logs it sends.
   Endpoints and the .NET class are in `client/dotnet`. Uploads are encrypted with `record.key`.
 - **Setup files** has a **Middleware versions** tab (number, date, changes, file; the newest date is marked Latest)
@@ -107,3 +107,7 @@ Gym and branch ids are the name in lowercase without spaces.
 - Upgrading from the file-based version: an existing `registry.json` is imported once, when the database is empty.
   Branch keys keep working.
 - Turn off laptop sleep and reserve device IPs in each branch router.
+
+## Backups
+
+A daily password-protected copy of everything can go to Google Drive: see [deploy/BACKUP.md](deploy/BACKUP.md).

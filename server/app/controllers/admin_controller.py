@@ -3,7 +3,7 @@ import asyncio, json, re, zlib
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import config
-from ..models import apps, branch as branches, files, gym as gyms
+from ..models import apps, branch as branches, files, gym as gyms, template as templates
 from ..models.validators import slug
 from ..services import hub, importer, mailer, records, sheets, updates, vault
 from ..services.http import public_url, reply
@@ -127,6 +127,18 @@ async def dispatch(action, body):
         return {'files': await files.app_files(None if scope is None else await file_scope(scope), kind)}
     if action == 'log-text':
         return await log_text(str(body.get('id', '')))
+    if action == 'templates':
+        return {'templates': await templates.full()}
+    if action == 'template-save':
+        return {'id': await templates.save(body)}
+    if action == 'template-delete':
+        await templates.delete(body.get('id'))
+        return {}
+    if action == 'template-test':
+        ident = str(body.get('id', ''))
+        wanted = next((t['fields'] for t in await templates.listing() if t['id'] == ident), [])
+        await mailer.send('dashboard', {'to': body.get('to'), 'template': ident, 'data': {f: f'[{f}]' for f in wanted}}, str(body.get('gym') or ''))
+        return {}
     if action == 'email-info':
         return {**await mailer.settings(), 'gyms': await mailer.senders(), 'sent': await mailer.history()}
     if action == 'email-sender':

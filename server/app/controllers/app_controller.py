@@ -10,7 +10,7 @@ from urllib.parse import parse_qs
 from pymongo.errors import PyMongoError
 
 from .. import config
-from ..models import apps, branch as branches, files
+from ..models import apps, branch as branches, files, template as templates
 from ..services import mailer, tokens, vault
 from ..services.http import reply
 from ..views import render
@@ -75,7 +75,12 @@ async def upload(bid, kind, query, size, reader, writer):
         await files.check_quota(scope, kind, pc, size)
     except ValueError as e:
         return await fail(writer, '429 Too Many Requests', str(e))
-    stream = files.new_upload(scope, name, {'kind': kind, 'pc': pc, 'encrypted': True, 'size': size})
+    details = {'kind': kind, 'pc': pc, 'encrypted': True, 'size': size}
+    if kind == 'log' and (given := q.get('date', [''])[0]):
+        if not (given.isdigit() and len(given) <= 12):
+            raise ValueError('"date" is the time of the log in epoch seconds.')
+        details['date'] = min(int(given), int(time.time()))     # a wrong PC clock cannot put a log in the future
+    stream = files.new_upload(scope, name, details)
     sealer, left = vault.Sealer(), size
     try:
         while left:
@@ -120,6 +125,8 @@ async def dispatch(req, method, parts, reader, writer):
             writer.write(b'HTTP/1.1 100 Continue\r\n\r\n')
         if parts.path == '/api/v1/ping':
             return await ping(bid, size, reader, writer)
+        if parts.path == '/api/v1/templates':
+            return await ok(writer, {'templates': await templates.listing()})
         if parts.path == '/api/v1/email':
             return await email(bid, size, reader, writer)
         kind = {'/api/v1/backups': 'backup', '/api/v1/logs': 'log'}.get(parts.path)
