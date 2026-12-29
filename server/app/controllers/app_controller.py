@@ -40,6 +40,10 @@ async def upload(bid, kind, query, size, reader, writer):
     q = parse_qs(query)
     name = re.sub(r'[\x00-\x1f/\\]', '', q.get('name', [''])[0])[-150:] or f'{kind}.dat'
     pc, scope = apps.clean_pc(q.get('pc', [''])[0]), '/'.join(bid)
+    try:
+        await files.check_quota(scope, kind, pc, size)
+    except ValueError as e:
+        return await answer(writer, '429 Too Many Requests', {'error': str(e)})
     stream = files.new_upload(scope, name, {'kind': kind, 'pc': pc, 'encrypted': True, 'size': size})
     sealer, left = vault.Sealer(), size
     try:

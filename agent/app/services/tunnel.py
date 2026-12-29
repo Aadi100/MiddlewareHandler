@@ -8,12 +8,17 @@ from . import network
 runner = None           # task holding the server connection
 control = None          # writer of that connection
 links = set()
+slots = []              # tasks that keep connections ready for the next requests
+_tls = None
 
 
 async def connect_server(path):
     url = os.environ.get('PB_SERVER') or f"https://{settings.cfg['domain']}"     # PB_SERVER: local testing only
     u = urlsplit(url)
-    tls = ssl.create_default_context() if u.scheme == 'https' else None
+    global _tls
+    if u.scheme == 'https' and not _tls:        # made once: loading Windows' certificates each time is slow
+        _tls = ssl.create_default_context()
+    tls = _tls if u.scheme == 'https' else None
     reader, writer = await asyncio.wait_for(
         asyncio.open_connection(u.hostname, u.port or (443 if tls else 80), ssl=tls), 10)
     writer.write((f"GET {path} HTTP/1.1\r\nHost: {u.netloc}\r\nAuthorization: Bearer {settings.cfg['key']}\r\n"
@@ -40,18 +45,53 @@ async def pipe(reader, writer):
 async def open_link(ident, ip, port):
     if not network.allowed(ip):
         return
-    writers = []
     try:
         sr, sw = await connect_server(f'/_tunnel/data?id={ident}')
-        writers.append(sw)
+        await join(sr, sw, ip, port)
+    except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as e:
+        print(f'{ip}:{port}: {e}', flush=True)
+
+
+async def join(sr, sw, ip, port):
+    """Passes bytes between a server connection and a device until either side ends."""
+    writers = [sw]
+    try:
+        if not network.allowed(ip):
+            return
         dr, dw = await asyncio.wait_for(asyncio.open_connection(ip, port), 6)
         writers.append(dw)
         await asyncio.gather(pipe(sr, dw), pipe(dr, sw))
-    except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as e:
+    except (OSError, asyncio.TimeoutError) as e:
         print(f'{ip}:{port}: {e}', flush=True)
     finally:
         for w in writers:
             w.close()
+
+
+async def slot():
+    """Keeps one connection to the server waiting. When a request takes it, the next one is opened."""
+    while True:
+        sw = None
+        try:
+            sr, sw = await connect_server('/_tunnel/data?spare=1')
+            opened = asyncio.get_running_loop().time()
+            line = await asyncio.wait_for(sr.readline(), 70)
+            if line:
+                target = json.loads(line)
+                background(join(sr, sw, target['ip'], target['port']))
+                sw = None                       # now belongs to that request
+            elif asyncio.get_running_loop().time() - opened < 5:
+                await asyncio.sleep(5)          # refused at once: do not hammer the server
+        except (OSError, ValueError, KeyError, asyncio.TimeoutError, asyncio.IncompleteReadError):
+            await asyncio.sleep(3)
+        finally:
+            if sw:
+                sw.close()
+
+
+def stop_slots():
+    while slots:
+        slots.pop().cancel()
 
 
 async def send(message):
@@ -98,12 +138,15 @@ async def run():
                     background(open_link(msg['id'], msg['ip'], msg['port']))
                 elif msg['type'] == 'config':
                     status.info.update(title=msg['title'], devices=msg['devices'])
+                    if not slots:       # only servers that understand spare connections ask for them
+                        slots.extend(asyncio.create_task(slot()) for _ in range(min(int(msg.get('spares', 0)), 16)))
                     await hello()
                 elif msg['type'] == 'scan':
                     background(send_scan(msg['id']))
         except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError) as e:
             status.set_state('connecting', f'Server: {e or type(e).__name__}')
         finally:
+            stop_slots()
             if beat:
                 beat.cancel()
             if control:

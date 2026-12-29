@@ -165,10 +165,6 @@ label>input,label>select,label>textarea{color:var(--text);font-size:13px}
 @media(max-width:760px){.app{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
 nav,.side-foot{display:flex;overflow-x:auto;padding:0}.side-foot{margin:0}.nav{flex:none;height:36px;border-left:0;border-bottom:2px solid transparent}.nav[aria-current=page]{border-bottom-color:var(--accent)}.nav em{display:none}
 main{padding:0 12px 32px}.brand{height:52px}.page-head{margin:0 -12px 14px;padding:8px 12px}td{white-space:nowrap}}
-.db-rows{flex:1;min-height:0;overflow:auto}
-.db-rows td{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:copy}
-.db-rows th{position:sticky;top:0;background:var(--bg)}
-@media(max-width:860px){.db-rows{height:60vh;flex:none}}
 .btn[hidden]{display:none}
 .group-label{padding:14px 10px 5px;font-size:11.5px;font-weight:600;color:#6d7690}
 .group-label:first-child{padding-top:4px}

@@ -6,6 +6,7 @@ from ..database import db
 
 ONLINE_SECONDS = 180        # the app pings every minute; after this silence it counts as closed
 KEEP_DAYS = 90
+MAX_PCS = 10
 
 
 def _now():
@@ -22,6 +23,8 @@ async def ping(g, b, pc, version, event, utc_offset):
     pc, now = clean_pc(pc), _now()
     ident = f'{g}/{b}/{pc}'
     old = await db.apps.find_one({'_id': ident}) or {}
+    if not old and await db.apps.count_documents({'gym': g, 'branch': b}) >= MAX_PCS:
+        raise ValueError(f'This branch already has {MAX_PCS} computers.')
     change = {'gym': g, 'branch': b, 'pc': pc, 'version': str(version or '')[:30], 'lastSeen': now, 'closed': event == 'closed'}
     if event == 'opened' or not old.get('lastOpened'):
         change['lastOpened'] = now

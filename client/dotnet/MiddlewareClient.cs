@@ -1,5 +1,5 @@
 // MiddlewareHandler client for .NET Framework 4.8 (also compiles with the C# 5 compiler).
-// Add a reference to System.Net.Http. See README.md in this folder.
+// Add references to System.Net.Http and System.Security. See README.md in this folder.
 using System;
 using System.Data.SqlClient;
 using System.Globalization;
@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,11 +34,42 @@ namespace MiddlewareHandler
         public MiddlewareClient(string serverUrl, string appKey, string appVersion)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            http = new HttpClient { BaseAddress = new Uri(serverUrl), Timeout = TimeSpan.FromMinutes(30) };
+            var server = new Uri(serverUrl);
+            // Over plain http anyone on the network could read the key. Only this computer itself is allowed, for testing.
+            if (server.Scheme != Uri.UriSchemeHttps && !server.IsLoopback)
+                throw new ArgumentException("The server address must start with https://", "serverUrl");
+            // Redirects are not followed, so the key and the files only go to the address given here.
+            http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = server, Timeout = TimeSpan.FromMinutes(30) };
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", appKey);
             version = appVersion;
             outbox = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MiddlewareHandlerOutbox");
             Directory.CreateDirectory(outbox);
+        }
+
+        private static readonly byte[] KeyPurpose = Encoding.UTF8.GetBytes("MiddlewareHandler app key");
+
+        private static string KeyFile(string file)
+        {
+            return file ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MiddlewareHandler", "app.key");
+        }
+
+        /// <summary>
+        /// Stores the app key encrypted by Windows (DPAPI) for this Windows user. A copy of the file
+        /// is useless on another computer or account. Call once, when the key is first typed in.
+        /// </summary>
+        public static void SaveKey(string appKey, string file = null)
+        {
+            string path = KeyFile(file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, ProtectedData.Protect(Encoding.UTF8.GetBytes(appKey.Trim()), KeyPurpose, DataProtectionScope.CurrentUser));
+        }
+
+        /// <summary>The saved app key, or null if none is saved for this Windows user.</summary>
+        public static string LoadKey(string file = null)
+        {
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(KeyFile(file)), KeyPurpose, DataProtectionScope.CurrentUser)); }
+            catch (IOException) { return null; }
+            catch (CryptographicException) { return null; }
         }
 
         /// <summary>
@@ -116,9 +148,8 @@ namespace MiddlewareHandler
                 using (var connection = new SqlConnection(connectionString))
                 {
                     await connection.OpenAsync().ConfigureAwait(false);
-                    // COPY_ONLY leaves your own backup plan untouched. NO_COMPRESSION keeps the file readable by the
-                    // server's database viewer; it is gzipped before sending anyway.
-                    string sql = "BACKUP DATABASE [" + database.Replace("]", "]]") + "] TO DISK = @file WITH INIT, COPY_ONLY, NO_COMPRESSION";
+                    // COPY_ONLY leaves your own backup plan untouched.
+                    string sql = "BACKUP DATABASE [" + database.Replace("]", "]]") + "] TO DISK = @file WITH INIT, COPY_ONLY";
                     using (var command = new SqlCommand(sql, connection))
                     {
                         command.CommandTimeout = 1800;

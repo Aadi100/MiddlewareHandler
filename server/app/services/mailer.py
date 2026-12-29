@@ -64,8 +64,36 @@ async def forget():
 
 async def history():
     cursor = db.emails.find().sort('time', -1).limit(100)
-    return [{'scope': e['scope'], 'to': e['to'], 'subject': e['subject'], 'ok': e['ok'], 'error': e.get('error', ''),
+    return [{'scope': e['scope'], 'from': e.get('from', ''), 'to': e['to'], 'subject': e['subject'], 'ok': e['ok'], 'error': e.get('error', ''),
              'time': e['time'].replace(tzinfo=datetime.timezone.utc).isoformat()} async for e in cursor]
+
+
+# ---- who an email is from ----
+def _automatic(default, gym_name):
+    """The gym's name in front of the default address."""
+    address = re.search(r'<([^<>]+)>\s*$', default)
+    address = address.group(1) if address else default
+    name = ' '.join(re.sub(r'[<>"\\,;:@()\[\]\x00-\x1f]', ' ', gym_name).split())[:60]
+    return f'{name} <{address}>' if name else default
+
+
+def sender_of(gym, default):
+    """A gym's own sender if one is set, otherwise the automatic one."""
+    return gym.get('sender') or _automatic(default, gym.get('name', '')) if gym else default
+
+
+async def senders():
+    default = (await settings())['from']
+    return [{'id': g['_id'], 'name': g['name'], 'sender': g.get('sender', ''), 'automatic': _automatic(default, g['name']) if default else ''}
+            async for g in db.gyms.find().sort('_id')]
+
+
+async def set_sender(gym, sender):
+    """An empty value goes back to the automatic sender."""
+    sender = str(sender or '').strip()
+    change = {'$set': {'sender': _address(sender)}} if sender else {'$unset': {'sender': ''}}
+    if not (await db.gyms.update_one({'_id': str(gym or '')}, change)).matched_count:
+        raise ValueError('Unknown gym.')
 
 
 # ---- sending ----
@@ -111,20 +139,21 @@ def _post(key, message):
         raise Refused('Could not reach Resend. Try again later.', '502 Bad Gateway')
 
 
-async def send(scope, body):
+async def send(scope, body, gym_id=None):
     """scope is the branch 'gym/branch', or 'dashboard' for a test. Returns Resend's id."""
     if not isinstance(body, dict):
         raise Refused('Send a JSON object.')
     doc = await db.settings.find_one({'_id': 'email'}) or {}
     if not doc.get('key'):
         raise Refused('Email is not set up on the server yet.', '503 Service Unavailable')
-    message = {'from': doc['from'], **_message(body)}
+    gym = await db.gyms.find_one({'_id': gym_id or scope.split('/')[0]})
+    message = {'from': sender_of(gym, doc['from']), **_message(body)}
     now = _now()
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if await db.emails.count_documents({'scope': scope, 'time': {'$gte': today}}) >= doc.get('dailyLimit', DAILY):
         raise Refused('The daily email limit of this branch is used up.', '429 Too Many Requests')
     # Counted before sending, so many requests at once cannot slip past the limit.
-    entry = await db.emails.insert_one({'scope': scope, 'to': ', '.join(message['to'])[:500], 'subject': message['subject'], 'time': now, 'ok': False})
+    entry = await db.emails.insert_one({'scope': scope, 'from': message['from'], 'to': ', '.join(message['to'])[:500], 'subject': message['subject'], 'time': now, 'ok': False})
     try:
         ident = await asyncio.to_thread(_post, vault.unlock(doc['key']), message)
     except Refused as e:

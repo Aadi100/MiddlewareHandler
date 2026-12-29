@@ -1,6 +1,6 @@
 # Desktop app client (.NET Framework 4.8)
 
-1. Add `MiddlewareClient.cs` to your project and add a reference to **System.Net.Http**.
+1. Add `MiddlewareClient.cs` to your project and add references to **System.Net.Http** and **System.Security**.
 2. In the dashboard open **Apps**, press **App key** for the branch and copy it.
 3. Use it in your main form:
 
@@ -11,10 +11,11 @@ private MiddlewareClient client;
 
 private void MainForm_Load(object sender, EventArgs e)
 {
-    // Read the key from your app's settings. Do not write it into the source code.
+    // Once, when the key is typed into your app:  MiddlewareClient.SaveKey(textBoxKey.Text);
+    // It is stored encrypted for this Windows user. Do not keep it in settings or source code.
     // The version your installer set up. Use the program name shown under Windows "Installed apps".
     string version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;
-    client = new MiddlewareClient("https://middleware.engrabdulhadi.dev/", Properties.Settings.Default.AppKey, version);
+    client = new MiddlewareClient("https://middleware.engrabdulhadi.dev/", MiddlewareClient.LoadKey(), version);
     client.Start();
 }
 
@@ -33,7 +34,6 @@ private async void btnBackup_Click(object sender, EventArgs e)
 await client.SendLogAsync(@"C:\YourApp\logs\app.log");
 ```
 
-- The backup is made with `NO_COMPRESSION` so the server's database viewer can read it; the client gzips it before sending.
 - The SQL login needs permission to back up the database (`db_backupoperator`).
 - The SQL Server service must be able to write to the backup folder. If you get "Access is denied",
   give `NT Service\MSSQL$SQLEXPRESS` modify rights on it.

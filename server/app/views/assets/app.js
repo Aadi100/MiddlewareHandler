@@ -224,9 +224,9 @@ const OVERVIEW = {
           td(el('strong', { textContent: names[`${p.gym}/${p.branch}`] || `${p.gym}/${p.branch}` }), el('small', { textContent: p.pc })),
           td(el('span', { className: `badge ${p.open ? 'on' : 'off'}`, textContent: p.open ? 'Open' : 'Closed' })), el('td', { className: 'end', textContent: when(p.lastSeen) }))))
           : empty('app', 'No app connected yet', 'Create an app key on the Apps page and put it in the desktop app.')),
-        panel('Latest backups', '#/db', b.files.length ? table([th('Branch'), th('Received'), th('', 'end')], b.files.slice(0, 6).map(f => el('tr', {},
+        panel('Latest backups', '#/apps', b.files.length ? table([th('Branch'), th('Received'), th('', 'end')], b.files.slice(0, 6).map(f => el('tr', {},
           td(el('strong', { textContent: names[f.scope] || f.scope }), el('small', { textContent: `${f.pc} · ${size(f.size)}` })), el('td', { textContent: when(f.date) }),
-          el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `#/db/${f.id}`, textContent: 'View data' })))))
+          el('td', { className: 'end' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
           : empty('db', 'No backups yet', 'Backups sent by the desktop app show here.')));
     });
   },
@@ -462,8 +462,7 @@ async function appFiles(x, kind) {
   const { files } = await api('app-files', { scope: x.key, kind });
   show('drawer', head(kind === 'backup' ? 'SQL backups' : 'Log files', x.label), el('div', { className: 'd-body' },
     files.length ? el('div', {}, ...files.map(f => el('div', { className: 'item' }, el('div', {}, f.name, el('small', { textContent: `${when(f.date)} · ${size(f.size)} · ${f.pc}` })),
-      el('div', { className: 'group' }, kind === 'backup' ? el('a', { className: 'btn sm primary', href: `#/db/${f.id}`, textContent: 'View data' }) : null,
-        el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
+      el('div', { className: 'group' }, el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
       : el('p', { className: 'muted', textContent: 'Nothing received yet.' })),
     el('div', { className: 'd-foot' }, el('button', { type: 'button', className: 'btn primary', textContent: 'Close', onclick: close })));
 }
@@ -499,7 +498,7 @@ const APPS = {
         td(a?.pc || '—'), td(a?.version || '—', el('br'), a ? this.release(a.version) : null),
         el('td', { textContent: when(a?.lastOpened) }), el('td', { textContent: when(a?.lastSeen) }),
         td(a ? hours(a.today) : '—', a ? el('small', { textContent: `${hours(a.month)} in 30 days` }) : null),
-        el('td', { className: 'end' }, button('Backups', () => appFiles(x, 'backup'), 'sm'), el('a', { className: 'btn sm', href: `#/logs/${x.key}`, textContent: 'Logs' }), button('App key', async () => appKey(x), 'ghost sm'))));
+        el('td', { className: 'end' }, button('Backups', () => appFiles(x, 'backup'), 'sm'), el('a', { className: 'btn sm', href: `#/logs/${x.key}`, textContent: 'Logs' }), menu(`App key of ${x.label}`, [['New app key', async () => appKey(x)], ['Turn off app key', async () => ask('Turn off the app key?', 'The desktop app of this branch stops connecting until you give it a new key. Do this if the key may have been copied.', 'Turn off', () => api('app-key-off', idsOf(x))), 'red']]))));
     });
     this.results.replaceChildren(rows.length ? table([th('Branch'), th('App'), th('PC'), th('Version'), th('Last opened'), th('Last seen'), th('Used today'), th('', 'end')], rows)
       : empty('branch', 'No branches yet', 'Add a branch first, then create its app key here.'));
@@ -570,31 +569,6 @@ const LOGS = {
   },
 };
 
-// Spreadsheet programs run cells that start with = + - @, so those are made plain text.
-const csvCell = v => { let t = v === null ? '' : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`; return `"${t.replace(/"/g, '""')}"`; };
-const BACKUPS = {
-  mount(root) {
-    this.only = '';
-    const branch = select('branch', { '': 'All branches', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) }, '', { ariaLabel: 'Branch', onchange: () => { this.only = branch.value; this.load(); } });
-    this.notice = el('div', { className: 'notice', hidden: true, textContent: 'The database reader is not installed on this server yet, so backups can only be downloaded. The steps are in the README under "Database viewer".' });
-    this.results = el('div', {}, el('div', { className: 'empty', textContent: 'Loading…' }));
-    root.replaceChildren(el('div', { className: 'stack' }, this.notice, el('div', { className: 'card' }, el('div', { className: 'toolbar' }, branch), this.results)));
-    run0(async () => { this.notice.hidden = (await api('db-ready')).ready; });
-    this.load();
-  },
-  load() {
-    run0(async () => {
-      const only = this.only, { files } = await api('app-files', only ? { kind: 'backup', scope: only } : { kind: 'backup' });
-      if (only !== this.only) return;
-      const names = Object.fromEntries(allBranches().map(x => [x.key, x.label]));
-      this.results.replaceChildren(files.length ? table([th('Branch'), th('Backup file'), th('PC'), th('Received'), th('Size'), th('', 'end')], files.map(f => el('tr', {},
-        td(el('strong', { textContent: names[f.scope] || f.scope })), td(f.name), td(f.pc), td(when(f.date)), td(size(f.size)),
-        el('td', { className: 'end' }, el('a', { className: 'btn sm primary', href: `#/db/${f.id}`, textContent: 'View data' }), el('a', { className: 'btn sm', href: `/_pb/files/${f.id}`, textContent: 'Download' })))))
-        : empty('db', 'No backups received yet', 'When a desktop app sends a SQL backup, it shows here. Each branch needs an app key, created on the Apps page.', el('a', { className: 'btn', href: '#/apps', textContent: 'Go to Apps' })));
-    });
-  },
-};
-
 const EMAIL = {
   title: 'Email', sub: 'Your desktop app sends email through this server, so the Resend key stays here.',
   actions: () => [el('a', { className: 'btn', href: '#/api' }, 'How to call it')],
@@ -605,22 +579,30 @@ const EMAIL = {
     const test = input('to', '', { type: 'email', placeholder: 'Your email address', ariaLabel: 'Send a test to' });
     const saved = el('p', { className: 'muted' });
     this.sent = el('div');
+    const perGym = el('div');
+    const testAs = el('select', { name: 'gym', ariaLabel: 'Send the test as' }, el('option', { value: '', textContent: 'Default sender' }), ...data.gyms.map(g => el('option', { value: g.id, textContent: `As ${g.name}` })));
     const remove = button('Remove key', async () => ask('Remove the Resend key?', 'Desktop apps cannot send email until a key is saved again.', 'Remove key', async () => { await api('email-forget'); await this.load(); }), 'ghost sm');
     this.load = async () => {
       const s = await api('email-info');
       if (!root.dataset.filled) { root.dataset.filled = '1'; sender.value = s.from; limit.value = s.dailyLimit; }
       saved.textContent = s.hasKey ? `A key ending in ${s.keyEnd} is saved. Leave the box empty to keep it.` : 'No key saved yet.';
       remove.hidden = !s.hasKey;
+      perGym.replaceChildren(s.gyms.length ? table([th('Gym'), th('Sends as'), th('', 'end')], s.gyms.map(g => {
+        const own = input('sender', g.sender, { maxLength: 200, placeholder: g.automatic || 'Save the default sender first', ariaLabel: `Sender for ${g.name}` });
+        return el('tr', {}, td(el('strong', { textContent: g.name })), td(own), el('td', { className: 'end' }, button('Save', async () => { await api('email-sender', { gym: g.id, from: own.value }); toast(`Sender for ${g.name} saved.`); await this.load(); }, 'sm')));
+      })) : empty('branch', 'No gyms yet', 'Each gym you add can have its own sender.'));
       const names = { dashboard: 'Test from dashboard', ...Object.fromEntries(allBranches().map(x => [x.key, x.label])) };
-      this.sent.replaceChildren(s.sent.length ? table([th('Sent'), th('From'), th('To'), th('Subject'), th('Result')], s.sent.map(e => el('tr', {},
-        td(when(e.time)), td(names[e.scope] || e.scope), td(e.to), td(e.subject), td(el('span', { className: `badge ${e.ok ? 'on' : 'bad'}`, textContent: e.ok ? 'Sent' : 'Failed' }), e.error ? el('small', { textContent: e.error }) : null))))
+      this.sent.replaceChildren(s.sent.length ? table([th('Sent'), th('Branch'), th('To'), th('Subject'), th('Result')], s.sent.map(e => el('tr', {},
+        td(when(e.time)), td(names[e.scope] || e.scope, el('small', { textContent: e.from })), td(e.to), td(e.subject), td(el('span', { className: `badge ${e.ok ? 'on' : 'bad'}`, textContent: e.ok ? 'Sent' : 'Failed' }), e.error ? el('small', { textContent: e.error }) : null))))
         : empty('mail', 'Nothing sent yet', 'Emails from the last 30 days show here.'));
     };
     root.replaceChildren(el('div', { className: 'stack' },
       el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Resend account' }), remove),
-        el('div', { className: 'pad stack' }, field('API key', key), saved, field('Send from (an address on a domain you verified in Resend)', sender), field('Emails per branch per day', limit),
+        el('div', { className: 'pad stack' }, field('API key', key), saved, field('Default sender (an address on a domain you verified in Resend)', sender), field('Emails per branch per day', limit),
           el('div', { className: 'group' }, button('Save', async () => { await api('email-save', { key: key.value, from: sender.value, dailyLimit: limit.value }); key.value = ''; toast('Email settings saved.'); await this.load(); }, 'primary sm'),
-            el('div', { className: 'short' }, test), button('Send test', async () => { try { await api('email-test', { to: test.value }); toast('Test email sent.'); } finally { await this.load(); } }, 'sm')))),
+            el('div', { className: 'short' }, test), el('div', { className: 'short' }, testAs), button('Send test', async () => { try { await api('email-test', { to: test.value, gym: testAs.value }); toast('Test email sent.'); } finally { await this.load(); } }, 'sm')))),
+      el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Sender for each gym' })),
+        el('p', { className: 'pad muted', textContent: "An email from a branch goes out with its gym's sender. Leave a box empty to use the gym's name with the default address." }), perGym),
       el('div', { className: 'card' }, el('div', { className: 'card-head' }, el('h2', { textContent: 'Recent emails' })), this.sent)));
     run0(this.load);
   },
@@ -646,14 +628,15 @@ const APIDOCS = {
       sub('Response 200'), snippet('{"ok": true}'), text(kept));
     root.replaceChildren(el('div', { className: 'stack doc' },
       card('Basics', grid(['Item', 'Value'], [['Base URL', base], ['Method', 'POST for every endpoint'], ['Header', 'Authorization: Bearer <app key of the branch>'], ['Length', 'Content-Length is required. Chunked uploads are not accepted.']]),
-        text('Each branch has its own app key. Create it under Apps, then App key. It is shown only once, and creating a new one stops the old one. Keep it in your app settings, not in the source code.')),
+        text('Each branch has its own app key. Create it under Apps, from the menu at the end of the row. It is shown only once, and creating a new one stops the old one. Store it encrypted (MiddlewareClient.SaveKey does that), never in source code, and always use https. If it may have been copied, turn it off or create a new one.'),
+        grid(['Limit per branch', 'Value'], [['Computers', '10'], ['Backups in 24 hours', '30'], ['Log files in 24 hours', '200'], ['Data in 24 hours', '5 GB'], ['Emails a day', 'As set under Email']])),
       card(endpoint('/api/v1/ping'), text('Send "opened" when the app starts, "running" every minute, and "closed" when it exits. After 3 minutes without a ping the app is shown as closed.'),
         grid(['Field', 'Type', 'Meaning'], [['event', 'text, required', 'opened, running or closed'], ['pc', 'text', 'Computer name'], ['version', 'text', 'Version from your installer, up to 30 characters'], ['utcOffset', 'number', 'Minutes ahead of UTC (Pakistan: 300). Used to count usage per local day.']]),
         sub('Example'), snippet(`curl -X POST "${base}/api/v1/ping" \\\n  -H "Authorization: Bearer YOUR_APP_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"pc":"FRONT-DESK","version":"2.1","event":"opened","utcOffset":300}'`),
         sub('Response 200'), snippet('{"ok": true}')),
-      fileCard('/api/v1/backups', 'Sends a SQL Server backup. It is stored encrypted and shows under Database.', 'gym.bak.gz', 'The newest 14 backups are kept for each PC. To open one under Database, make it WITH NO_COMPRESSION and without backup encryption.'),
+      fileCard('/api/v1/backups', 'Sends a SQL Server backup. It is stored encrypted and can be downloaded from the Apps page.', 'gym.bak.gz', 'The newest 14 backups are kept for each PC.'),
       fileCard('/api/v1/logs', 'Sends a log file. It is stored encrypted and shows under Logs.', 'app.log.gz', 'Logs are deleted 7 days after they arrive.'),
-      card(endpoint('/api/v1/email'), text('Sends an email with the Resend account saved under Email. The sender address is the one saved there.'),
+      card(endpoint('/api/v1/email'), text('Sends an email with the Resend account saved under Email. The sender is chosen by the server from the gym of the app key, as set under Email, so the app does not send one.'),
         grid(['Field', 'Type', 'Meaning'], [['to', 'text or list, required', 'Recipients. At most 50 with cc and bcc together.'], ['subject', 'text, required', 'Up to 200 characters.'], ['html / text', 'text, one required', 'The message.'],
           ['cc, bcc, replyTo', 'text or list', 'Optional.'], ['attachments', 'list', 'Up to 10 of {"filename": "a.pdf", "content": "<base64>"}. The whole request can be 10 MB.']]),
         sub('Example'), snippet(`curl -X POST "${base}/api/v1/email" \\\n  -H "Authorization: Bearer YOUR_APP_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"to":"member@example.com","subject":"Fee reminder","html":"<p>Your fee is due.</p>"}'`),
@@ -661,79 +644,11 @@ const APIDOCS = {
         sub('C#'), snippet('bool sent = await client.SendEmailAsync("member@example.com", "Fee reminder", "<p>Your fee is due.</p>");\nif (!sent) MessageBox.Show(client.LastError);'),
         text('Also: 429 when the daily limit of the branch is used up, 502 when Resend refuses or cannot be reached, 503 when no key is saved. A failed email is not retried by itself.')),
       card('Errors', text('A failed request answers with a status code and, for most, {"error": "..."}.'),
-        grid(['Status', 'Meaning'], [['400', 'Something in the request is wrong, for example an unknown event.'], ['401', 'Missing or wrong app key.'], ['404', 'Unknown endpoint.'], ['405', 'Not a POST.'], ['413', 'Empty or too large: ping 4000 bytes, files 500 MB unless the server is set otherwise.'], ['503', 'The server database is not available. Try again later.']])),
-      card('.NET Framework 4.8 client', text('client/dotnet/MiddlewareClient.cs in the repository does all of this, and keeps files that could not be sent until the internet is back. Add it to your project with a reference to System.Net.Http.'),
-        snippet(`string version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", Properties.Settings.Default.AppKey, version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");`))));
+        grid(['Status', 'Meaning'], [['400', 'Something in the request is wrong, for example an unknown event.'], ['401', 'Missing or wrong app key.'], ['404', 'Unknown endpoint.'], ['405', 'Not a POST.'], ['413', 'Empty or too large: ping 4000 bytes, files 500 MB unless the server is set otherwise.'], ['429', 'A limit of the branch is reached. Try again later.'], ['503', 'The server database is not available. Try again later.']])),
+      card('.NET Framework 4.8 client', text('client/dotnet/MiddlewareClient.cs in the repository does all of this, and keeps files that could not be sent until the internet is back. Add it to your project with references to System.Net.Http and System.Security.'),
+        snippet(`// once, when the key is typed in (stored encrypted):  MiddlewareClient.SaveKey(textBoxKey.Text);\nstring version = MiddlewareClient.InstalledVersion("Your App Name") ?? Application.ProductVersion;\nclient = new MiddlewareClient("${base}/", MiddlewareClient.LoadKey(), version);\nclient.Start();                 // when the app opens\nclient.Stop();                  // when it closes\n\nawait client.SendBackupAsync(connectionString, "YourDatabase", @"C:\\MiddlewareBackups");\nawait client.SendLogAsync(@"C:\\YourApp\\logs\\app.log");`))));
   },
   update() {},
-};
-
-const DBVIEW = {
-  title: 'Database', sub: 'The SQL backups from your desktop apps and the tables inside them. Read only.',
-  actions: () => current()[1] ? [el('a', { className: 'btn', href: '#/db', textContent: 'All backups' })] : [],
-  mount(root, id) {
-    if (!id) return BACKUPS.mount(root);
-    this.id = id; this.tables = []; this.current = null; this.data = null; this.limit = 200; this.q = ''; this.find = '';
-    this.list = el('div', {}, el('div', { className: 'empty', textContent: 'Opening the backup…' }));
-    this.name = el('strong', { textContent: 'Choose a table on the left' });
-    this.info = el('span', { className: 'muted' });
-    this.body = el('div', { className: 'db-rows' });
-    const tableSearch = input('t', '', { type: 'search', placeholder: 'Find a table', ariaLabel: 'Find a table', oninput: e => { this.find = e.target.value.toLowerCase(); this.drawList(); } });
-    const search = input('q', '', { type: 'search', placeholder: 'Find in the loaded rows', ariaLabel: 'Find in the loaded rows', oninput: e => { this.q = e.target.value.toLowerCase(); this.draw(); } });
-    this.more = el('button', { type: 'button', className: 'btn', textContent: 'Load more', hidden: true, onclick: () => { this.limit = Math.min(this.limit * 5, 5000); this.load(); } });
-    this.csv = el('button', { type: 'button', className: 'btn', textContent: 'Export CSV', hidden: true, onclick: () => this.export() });
-    root.replaceChildren(el('div', { className: 'logs' },
-      el('div', { className: 'log-list' }, el('div', { className: 'toolbar' }, tableSearch), this.list),
-      el('div', { className: 'log-view' }, el('div', { className: 'toolbar' }, el('div', { className: 'search' }, icon('search'), search), this.more, this.csv),
-        el('div', { className: 'card-head' }, this.name, this.info), this.body)));
-    run0(async () => {
-      try {
-        const { tables } = await api('db-tables', { id });
-        if (this.id !== id) return;
-        this.tables = tables;
-        this.drawList();
-      } catch (x) { this.list.replaceChildren(el('div', { className: 'empty', textContent: x.message })); }
-    });
-  },
-  update() {},          // a backup does not change while it is open
-  drawList() {
-    const list = this.tables.filter(t => !this.find || t.name.toLowerCase().includes(this.find));
-    this.list.replaceChildren(...(list.length ? list.map(t => el('button', { type: 'button', className: 'log-item', ariaCurrent: String(t === this.current), onclick: () => { this.current = t; this.limit = 200; this.drawList(); this.load(); } },
-      t.name, el('small', { textContent: `${t.company ? `${t.company} · ` : ''}${t.rows ?? '?'} rows` })))
-      : [el('div', { className: 'empty', textContent: 'No tables.' })]));
-  },
-  load() {
-    const t = this.current, limit = this.limit;
-    this.data = null;
-    this.name.textContent = t.name;
-    this.info.textContent = 'Loading…';
-    this.body.replaceChildren();
-    this.more.hidden = this.csv.hidden = true;
-    run0(async () => {
-      try {
-        const data = await api('db-rows', { id: this.id, table: t.name, company: t.company, limit });
-        if (this.current !== t || this.limit !== limit) return;      // another table was chosen meanwhile
-        this.data = data;
-        this.more.hidden = data.rows.length < limit || limit >= 5000;
-        this.csv.hidden = !data.rows.length;
-        this.draw();
-      } catch (x) { if (this.current === t) { this.info.textContent = ''; this.body.replaceChildren(el('div', { className: 'empty', textContent: x.message })); } }
-    });
-  },
-  matching() { return this.data.rows.filter(r => !this.q || r.some(v => String(v).toLowerCase().includes(this.q))); },
-  draw() {
-    if (!this.data) return;
-    const { columns, rows, skipped } = this.data, list = this.matching(), shown = list.slice(0, 1000);
-    this.body.replaceChildren(shown.length ? table(columns.map(c => th(c)), shown.map(r => el('tr', {}, ...r.map(v => el('td', { textContent: v === null ? 'NULL' : String(v), className: v === null ? 'muted' : '', title: 'Click to copy', onclick: () => copy(String(v ?? '')) })))))
-      : el('div', { className: 'empty', textContent: rows.length ? 'No rows match.' : 'This table is empty.' }));
-    this.info.textContent = `${list.length} of ${this.current.rows ?? rows.length} rows${list.length > shown.length ? ', showing 1000' : ''}${skipped.length ? ` · cannot show: ${skipped.join(', ')}` : ''}`;
-  },
-  export() {
-    const text = [this.data.columns, ...this.matching()].map(r => r.map(csvCell).join(',')).join('\r\n');
-    const link = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' })), download: `${this.current.name}.csv` });
-    link.click();
-    URL.revokeObjectURL(link.href);
-  },
 };
 
 const IMPORT = {
@@ -787,8 +702,8 @@ const IMPORT = {
 };
 
 // ---------- shell ----------
-const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], apps: [APPS, 'app', 'Apps'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'], db: [DBVIEW, 'db', 'Database'], email: [EMAIL, 'mail', 'Email'], api: [APIDOCS, 'code', 'API docs'] };
-const MENU = [['Monitor', ['overview', 'apps', 'logs']], ['Manage', ['records', 'devices', 'branches']], ['Data', ['db', 'files']], ['Developer', ['email', 'api']]];
+const PAGES = { overview: [OVERVIEW, 'home', 'Overview'], records: [RECORDS, 'table', 'Records'], devices: [DEVICES, 'device', 'Devices'], branches: [BRANCHES, 'branch', 'Gyms & branches'], apps: [APPS, 'app', 'Apps'], logs: [LOGS, 'logs', 'Logs'], files: [FILES, 'file', 'Setup files'], import: [IMPORT, 'upload', 'Import'], email: [EMAIL, 'mail', 'Email'], api: [APIDOCS, 'code', 'API docs'] };
+const MENU = [['Monitor', ['overview', 'apps', 'logs']], ['Manage', ['records', 'devices', 'branches']], ['Data', ['files']], ['Developer', ['email', 'api']]];
 const current = () => { const [name, ...rest] = location.hash.replace(/^#\//, '').split('/'); return [name in PAGES ? name : 'overview', rest.join('/')]; };
 function nav() {
   const here = current()[0].replace('import', 'records'), counts = { records: allDevices().length, devices: allDevices().length, branches: allBranches().length };
@@ -830,9 +745,8 @@ async function refresh() {
 }
 setInterval(() => {
   if (!loaded) return;
-  const [name, arg] = current();
+  const [name] = current();
   if (name === 'logs') LOGS.update();
-  else if (name === 'db' && !arg) BACKUPS.load();
   else if (name === 'overview') OVERVIEW.load();
 }, 30000);
 const theme = t => { document.documentElement.dataset.theme = t; };

@@ -4,4 +4,3 @@ registry.json
 registry.tmp
 record.key
 agent/config.json
-server/tools/

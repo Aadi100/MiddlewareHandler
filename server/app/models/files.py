@@ -78,6 +78,8 @@ async def open_download(ident):
 # ---- backups and logs sent by the desktop apps ----
 KINDS = ('backup', 'log')
 KEEP_BACKUPS, KEEP_LOG_DAYS = 14, 7
+# Per branch, so a stolen app key cannot fill the disk.
+DAILY_FILES, DAILY_BYTES, MAX_PCS = {'backup': 30, 'log': 200}, 5 * 1024 ** 3, 10
 VIEW_BYTES = 2 * 1024 * 1024        # the viewer shows the end of a longer log
 
 
@@ -89,12 +91,22 @@ async def app_files(scope, kind):
              'scope': f['metadata']['scope'], 'date': f['uploadDate'].isoformat() + 'Z'} async for f in cursor]
 
 
+async def check_quota(scope, kind, pc, size):
+    """ValueError when a branch has sent more than a working app would."""
+    # Counted apart from the files, because old backups are deleted as new ones arrive.
+    now = datetime.datetime.now(datetime.timezone.utc)
+    await db.uploads.delete_many({'time': {'$lt': now - datetime.timedelta(days=1)}})
+    sent = await db.uploads.find({'scope': scope}, {'kind': 1, 'size': 1}).to_list()
+    if sum(1 for m in sent if m['kind'] == kind) >= DAILY_FILES[kind] or sum(m['size'] for m in sent) + size > DAILY_BYTES:
+        raise ValueError('This branch has reached its upload limit for today.')
+    known = await db['files.files'].distinct('metadata.pc', {'metadata.scope': scope, 'metadata.kind': {'$in': list(KINDS)}})
+    if pc not in known and len(known) >= MAX_PCS:
+        raise ValueError(f'This branch already has files from {MAX_PCS} computers.')
+    await db.uploads.insert_one({'scope': scope, 'kind': kind, 'size': size, 'time': now})
+
+
 async def is_log(ident):
     return bool(await db['files.files'].find_one({'_id': _oid(ident), 'metadata.kind': 'log'}, {'_id': 1}))
-
-
-async def is_backup(ident):
-    return bool(await db['files.files'].find_one({'_id': _oid(ident), 'metadata.kind': 'backup'}, {'_id': 1}))
 
 
 async def log_text(pieces):
@@ -126,13 +138,19 @@ async def delete_old_logs():
 
 
 async def prune(scope, kind, pc):
-    """The newest 14 backups are kept for each PC. Logs go by age."""
+    """For each PC: the newest 14 backups, and the last one of each of its 14 most recent days, so that
+    many uploads in one day cannot push out the older days. Logs go by age."""
     if kind == 'log':
         return await delete_old_logs()
     query = {'metadata.scope': scope, 'metadata.kind': kind, 'metadata.pc': pc}
-    cursor = db['files.files'].find(query, {'_id': 1}).sort('uploadDate', -1)
-    for f in (await cursor.to_list())[KEEP_BACKUPS:]:
-        await bucket.delete(f['_id'])
+    found = await db['files.files'].find(query, {'uploadDate': 1}).sort('uploadDate', -1).to_list()
+    last_of_day = {}
+    for f in found:
+        last_of_day.setdefault(f['uploadDate'].date(), f['_id'])
+    keep = {f['_id'] for f in found[:KEEP_BACKUPS]} | set(list(last_of_day.values())[:KEEP_BACKUPS])
+    for f in found:
+        if f['_id'] not in keep:
+            await bucket.delete(f['_id'])
 
 
 async def delete(ident):

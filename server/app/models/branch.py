@@ -47,6 +47,11 @@ async def new_app_key(g, b):
     return key
 
 
+async def remove_app_key(g, b):
+    """The desktop app of this branch can no longer connect."""
+    await _update(g, b, {'$unset': {'appkeyhash': ''}})
+
+
 async def create(g, name):
     """Returns the branch key. Only its hash is stored."""
     name = display_name(name)

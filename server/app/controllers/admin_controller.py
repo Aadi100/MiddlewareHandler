@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from .. import config
 from ..models import apps, branch as branches, files, gym as gyms
 from ..models.validators import slug
-from ..services import dbreader, hub, importer, mailer, records, sheets, updates, vault
+from ..services import hub, importer, mailer, records, sheets, updates, vault
 from ..services.http import public_url, reply
 from ..views import render
 
@@ -129,7 +129,10 @@ async def dispatch(action, body):
     if action == 'log-text':
         return await log_text(str(body.get('id', '')))
     if action == 'email-info':
-        return {**await mailer.settings(), 'sent': await mailer.history()}
+        return {**await mailer.settings(), 'gyms': await mailer.senders(), 'sent': await mailer.history()}
+    if action == 'email-sender':
+        await mailer.set_sender(body.get('gym'), body.get('from'))
+        return {}
     if action == 'email-save':
         await mailer.save(body.get('key'), body.get('from'), body.get('dailyLimit'))
         return {}
@@ -137,7 +140,7 @@ async def dispatch(action, body):
         await mailer.forget()
         return {}
     if action == 'email-test':
-        await mailer.send('dashboard', {'to': body.get('to'), 'subject': 'MiddlewareHandler test email', 'text': 'Email is set up and working.'})
+        await mailer.send('dashboard', {'to': body.get('to'), 'subject': 'MiddlewareHandler test email', 'text': 'Email is set up and working.'}, str(body.get('gym') or ''))
         return {}
     if action == 'update-info':
         return await updates.settings()
@@ -147,13 +150,6 @@ async def dispatch(action, body):
     if action == 'update-check':
         updates.start(body.get('version'))
         return {}
-    if action == 'db-ready':
-        return {'ready': config.DB_TOOL.is_file()}
-    if action == 'db-tables':
-        return await dbreader.tables(str(body.get('id', '')))
-    if action == 'db-rows':
-        return await dbreader.rows(str(body.get('id', '')), str(body.get('table', '')), str(body.get('company') or ''),
-                                   body.get('limit', 200))
     if action == 'records':
         return {'rows': await records.listing(bool(body.get('secrets')))}
     if action == 'record-save':
@@ -175,6 +171,9 @@ async def dispatch(action, body):
     if not branch:
         raise ValueError('Unknown branch.')
     bid = (g, b)
+    if action == 'app-key-off':
+        await branches.remove_app_key(*bid)
+        return {}
     if action == 'app-key':
         return {'key': await branches.new_app_key(*bid)}
     if action == 'record':

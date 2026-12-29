@@ -8,6 +8,17 @@ from ..services.http import cookies, copy_chunked, copy_exact, pipe, read_head, 
 from ..views import render
 
 
+STATIC = ('.js', '.css', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf')
+
+
+def let_browser_keep(req, res, code):
+    """Device pages rarely say their pictures and scripts may be cached, so every visit fetched them again."""
+    method, path = req.first.split(' ')[:2]
+    if method == 'GET' and code == 200 and path.split('?')[0].lower().endswith(STATIC) \
+            and not any(res.get(h) for h in ('cache-control', 'expires', 'set-cookie', 'pragma')):
+        res.set('cache-control', 'private, max-age=3600')
+
+
 async def resolve(label):
     """'gym-branch-device' -> ((gym, branch), (ip, port)), or None."""
     parts = label.split('-', 2)
@@ -64,6 +75,7 @@ async def forward(req, found, upgrade, reader, writer):
             private = r'^https?://(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.|127\.)[^/]*'
             res.set('location', re.sub(private, '', res.get('location')) or '/')
         res.set('connection', 'close')
+        let_browser_keep(req, res, code)
         writer.write(res.bytes())
         if req.first.startswith('HEAD ') or code in (204, 304):
             await writer.drain()

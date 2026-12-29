@@ -32,6 +32,7 @@ async def serve_control(bid, reader, writer):
         writer.close()
         if hub.controls.get(bid) is writer:
             del hub.controls[bid]
+            hub.drop_spares(bid)
             print('offline', bid, flush=True)
 
 
@@ -43,7 +44,10 @@ async def handle(req, parts, reader, writer):
     await writer.drain()
     if parts.path == '/_tunnel/control':
         return await serve_control(bid, reader, writer)
-    owner, future = hub.pending.get(parse_qs(parts.query).get('id', [''])[0], (None, None))
+    query = parse_qs(parts.query)
+    if 'spare' in query:
+        return await hub.keep_spare(bid, reader, writer)
+    owner, future = hub.pending.get(query.get('id', [''])[0], (None, None))
     if owner != bid or future.done():      # a branch can only answer its own requests
         return
     done = asyncio.get_running_loop().create_future()
