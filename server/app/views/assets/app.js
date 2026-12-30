@@ -426,7 +426,7 @@ const BRANCHES = {
 const BRANCH = {
   mount(root, arg) {
     const [gym, branch, tab] = arg.split('/');
-    this.id = `${gym}/${branch}`; this.tab = ['app', 'backups', 'logs', 'settings'].includes(tab) ? tab : 'devices';
+    this.id = `${gym}/${branch}`; this.tab = ['items', 'app', 'backups', 'logs', 'settings'].includes(tab) ? tab : 'devices';
     this.tabs = el('div'); this.body = el('div');
     root.replaceChildren(el('div', { className: 'stack' }, this.tabs, this.body));
     pending(this.body);
@@ -438,7 +438,7 @@ const BRANCH = {
     const scan = button('Scan network', () => scanBranch(x));
     scan.disabled = !x.b.online;
     setHead(`${x.g.name} / ${x.b.name}`, detailLine(x.b) || (x.b.subnet ? `Network ${x.b.subnet}.x` : 'The laptop of this branch has not connected yet.'), [scan, button('Add device', async () => deviceForm(x), 'primary', 'plus'), branchMenu(x)], statusBadge(x.b.online));
-    this.tabs.replaceChildren(tabBar([['Devices', branchHref(x), this.tab === 'devices', x.b.devices.length], ...[['app', 'Desktop app'], ['backups', 'Backups'], ['logs', 'Logs'], ['settings', 'Settings']].map(([t, l]) => [l, branchHref(x, t), this.tab === t])]));
+    this.tabs.replaceChildren(tabBar([['Devices', branchHref(x), this.tab === 'devices', x.b.devices.length], ...[['items', 'Items'], ['app', 'Desktop app'], ['backups', 'Backups'], ['logs', 'Logs'], ['settings', 'Settings']].map(([t, l]) => [l, branchHref(x, t), this.tab === t])]));
     this[this.tab](x);
   },
   devices(x) {

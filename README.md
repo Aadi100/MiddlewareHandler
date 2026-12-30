@@ -72,6 +72,19 @@ Open `https://middleware.yourdomain.com`, sign in, add a gym, then a branch. Cop
 Extract the zip, open `agent`, double-click `install.bat`. Enter the domain and that branch's key, Save, Start.
 Each branch needs its own key. The domain and key are stored encrypted (Windows DPAPI) in `%ProgramData%\MiddlewareHandler\config.json`. `uninstall.bat` removes it.
 
+## Inventory
+
+Everything you buy is followed until it reaches a gym: purchases, stock, sales with a printable invoice,
+part payments, returns, repairs, own-use tools, suppliers and reports. Money is in PKR.
+
+1. Open **Sales** or **Reports** and set your business details once; they print on every invoice.
+2. Add what you bought under **Purchases**. New items and suppliers can be typed in the same form.
+3. Sell under **Sales**, then use **Print or save PDF** on the invoice.
+4. On a branch page, the **Items** tab shows what was sold there and adds a sold reader to its records.
+
+A purchase or invoice entered by mistake is deleted and entered again; this is refused once its pieces
+were sold, returned or repaired. The Drive backup includes the inventory.
+
 ## Run locally
 `pip install -r server/requirements.txt`, set `domain` to `localhost.test` and a password in `server/config.json`,
 add `"insecureCookie": true`, then `python server/server.py`. The hosts `localhost.test` and each

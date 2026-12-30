@@ -3,7 +3,7 @@ import asyncio, json, re, zlib
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import config
-from ..models import apps, branch as branches, files, gym as gyms, template as templates
+from ..models import apps, branch as branches, files, gym as gyms, inventory, template as templates
 from ..models.validators import slug
 from ..services import hub, importer, mailer, records, sheets, updates, vault
 from ..services.http import public_url, reply
@@ -110,6 +110,8 @@ async def log_text(ident):
 
 
 async def dispatch(action, body):
+    if action.startswith('inv-'):
+        return await inventory.action(action[4:], body)
     if action == 'files':
         return {'files': await files.listing()}
     if action == 'versions':
@@ -226,6 +228,10 @@ async def upload(req, parts, reader, writer):
     one = lambda key: q.get(key, [''])[0]
     try:
         details = await files.check_version(one('version'), one('date'), one('notes')) if one('kind') == 'version' else None
+        if one('kind') == 'bill':       # a photo or PDF of a supplier's bill
+            if not await inventory.is_purchase(one('purchase')):
+                raise ValueError('This purchase no longer exists.')
+            details = {'kind': 'bill', 'purchase': one('purchase')}
     except ValueError as e:
         return await answer_json(writer, '400 Bad Request', {'error': str(e)})
     name = re.sub(r'[\x00-\x1f/\\]', '', q.get('name', [''])[0])[-150:] or 'file'

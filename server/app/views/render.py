@@ -39,7 +39,7 @@ def unknown_device():
 
 def dashboard():
     """One response: the page with its styles and script put in."""
-    return _read('dashboard.html').replace('/*css*/', _read('assets/app.css')).replace('/*js*/', _read('assets/app.js')).replace('/*logo*/', LOGO)
+    return _read('dashboard.html').replace('/*css*/', _read('assets/app.css')).replace('/*js*/', _read('assets/app.js') + _read('assets/inventory.js')).replace('/*logo*/', LOGO)
 
 
 def as_json(data):
